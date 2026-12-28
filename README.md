@@ -117,7 +117,7 @@ LinearSec/
 <div dir="ltr">
 
 ```bash
-https://github.com/NargesEydani/LinearSec.git
+git clone https://github.com/NargesEydani/LinearSec.git
 ```
 
 ```bash
