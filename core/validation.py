@@ -5,64 +5,128 @@ import numpy as np
 
 
 def sanitize_hill_text(text: str) -> str:
-    """Keep only English A-Z letters and convert to uppercase."""
+    """Remove non-alphabetic characters and convert input text to uppercase.
+
+    Args:
+        text: Raw plaintext or ciphertext string provided by the user.
+
+    Returns:
+        A non-empty uppercase string containing only English letters (A-Z).
+
+    Raises:
+        TypeError: If ``text`` is not a string.
+        ValueError: If ``text`` contains no English alphabetic characters.
+    """
     if not isinstance(text, str):
-        raise ValueError("متن ورودی باید از نوع رشته (string) باشد.")
+        raise TypeError("Input text must be a string.")
     cleaned = re.sub(r"[^A-Za-z]", "", text).upper()
     if not cleaned:
-        raise ValueError("متن ورودی باید حداقل شامل یک حرف الفبای انگلیسی (A-Z) باشد.")
+        raise ValueError("Input text must contain at least one English letter (A-Z).")
     return cleaned
 
 
 def validate_hill_key_shape(key_matrix: np.ndarray) -> np.ndarray:
-    """Validate that the Hill cipher key is a 2x2 or 3x3 integer matrix."""
+    """Validate that a Hill Cipher key matrix is a 2x2 or 3x3 integer matrix.
+
+    Args:
+        key_matrix: Candidate key matrix as a NumPy array or array-like object.
+
+    Returns:
+        A 2D NumPy array of ``int64`` values with shape ``(2, 2)`` or ``(3, 3)``.
+
+    Raises:
+        ValueError: If the matrix is not 2x2 or 3x3, or contains non-integer values.
+    """
     arr = np.asarray(key_matrix)
     if arr.ndim != 2 or arr.shape[0] != arr.shape[1] or arr.shape[0] not in (2, 3):
-        raise ValueError("ماتریس کلید باید مربعی با ابعاد 2×2 یا 3×3 باشد.")
+        raise ValueError("Invalid key matrix shape: must be a square 2x2 or 3x3 matrix.")
     if not np.issubdtype(arr.dtype, np.integer):
-        raise ValueError("تمامی درایه‌های ماتریس کلید باید عدد صحیح باشند.")
+        raise ValueError("Invalid key matrix entries: all elements must be integers.")
     return arr.astype(np.int64)
 
 
 def validate_binary_string(bits: str, expected_length: int | None = None) -> np.ndarray:
-    """Validate a binary string ('0' and '1') and return a 1D int64 array."""
+    """Validate a binary string and convert it into a 1D integer array.
+
+    Args:
+        bits: String consisting solely of ``'0'`` and ``'1'`` characters.
+        expected_length: Optional required length of the binary string.
+
+    Returns:
+        A 1D NumPy ``int64`` array of binary values (0 and 1).
+
+    Raises:
+        ValueError: If ``bits`` is empty, contains non-binary characters, or does not
+            match ``expected_length``.
+    """
     if not isinstance(bits, str) or not bits:
-        raise ValueError("ورودی باینری نمی‌تواند خالی باشد.")
+        raise ValueError("Binary input must be a non-empty string.")
     if any(ch not in ("0", "1") for ch in bits):
-        raise ValueError("رشته ورودی باید فقط شامل کاراکترهای '0' و '1' باشد.")
+        raise ValueError("Binary input must contain only '0' and '1' characters.")
     if expected_length is not None and len(bits) != expected_length:
-        raise ValueError(f"طول پیام باینری باید دقیقاً {expected_length} بیت باشد.")
+        raise ValueError(
+            f"Invalid binary message length: expected {expected_length} bits, got {len(bits)}."
+        )
     return np.array([int(ch) for ch in bits], dtype=np.int64)
 
 
 def validate_gh_compatibility(G: np.ndarray, H: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Validate dimensions and orthogonality condition G * H^T = 0 (mod 2)."""
+    """Validate dimensions and orthogonality of generator and parity-check matrices.
+
+    Verifies that ``G`` has shape ``(k, n)``, ``H`` has shape ``(n - k, n)``, and
+    ``G @ H.T == 0 (mod 2)``.
+
+    Args:
+        G: Generator matrix of shape ``(k, n)`` over GF(2).
+        H: Parity-check matrix of shape ``(n - k, n)`` over GF(2).
+
+    Returns:
+        A tuple ``(G_arr, H_arr)`` of validated ``int64`` NumPy arrays reduced modulo 2.
+
+    Raises:
+        ValueError: If matrices are not 2D, have incompatible shapes, or fail the
+            orthogonality condition ``G * H^T = 0 (mod 2)``.
+    """
     G_arr = np.asarray(G, dtype=np.int64) % 2
     H_arr = np.asarray(H, dtype=np.int64) % 2
 
     if G_arr.ndim != 2 or H_arr.ndim != 2:
-        raise ValueError("ماتریس‌های G و H باید دوبعدی باشند.")
+        raise ValueError("Generator matrix G and parity-check matrix H must be 2D arrays.")
     k, n_g = G_arr.shape
     r, n_h = H_arr.shape
     if n_g != n_h or r != (n_g - k):
         raise ValueError(
-            f"ابعاد ماتریس‌ها سازگار نیست: G={G_arr.shape} و H={H_arr.shape}."
+            f"Incompatible matrix dimensions: G has shape {G_arr.shape} and H has shape {H_arr.shape}."
         )
     product = (G_arr @ H_arr.T) % 2
     if np.any(product != 0):
-        raise ValueError("ماتریس‌های G و H شرط سازگاری G·Hᵀ ≡ 0 (mod 2) را برقرار نمی‌کنند.")
+        raise ValueError(
+            "Incompatible G and H matrices: orthogonality condition G * H^T = 0 (mod 2) is not satisfied."
+        )
     return G_arr, H_arr
 
 
 def validate_adjacency_matrix(A: np.ndarray) -> np.ndarray:
-    """Validate that A is a square, symmetric, binary matrix with zero diagonal."""
+    """Validate an undirected simple graph adjacency matrix.
+
+    Args:
+        A: Candidate adjacency matrix as a NumPy array or array-like object.
+
+    Returns:
+        A validated 2D ``int64`` NumPy array representing a symmetric binary adjacency
+        matrix with a zero diagonal.
+
+    Raises:
+        ValueError: If ``A`` is not square with size at least 2x2, contains values
+            other than 0 or 1, has non-zero diagonal entries, or is not symmetric.
+    """
     arr = np.asarray(A, dtype=np.int64)
     if arr.ndim != 2 or arr.shape[0] != arr.shape[1] or arr.shape[0] < 2:
-        raise ValueError("ماتریس مجاورت باید مربعی و حداقل 2×2 باشد.")
+        raise ValueError("Adjacency matrix must be a square matrix of size at least 2x2.")
     if not np.all((arr == 0) | (arr == 1)):
-        raise ValueError("درایه‌های ماتریس مجاورت باید فقط 0 یا 1 باشند.")
+        raise ValueError("Adjacency matrix entries must be binary (0 or 1).")
     if np.any(np.diag(arr) != 0):
-        raise ValueError("ماتریس مجاورت در گراف ساده نباید خودحلقه (قطر غیرصفر) داشته باشد.")
+        raise ValueError("Simple graph adjacency matrix cannot contain self-loops (non-zero diagonal).")
     if not np.array_equal(arr, arr.T):
-        raise ValueError("ماتریس مجاورت برای گراف بدون جهت باید متقارن باشد (A = Aᵀ).")
+        raise ValueError("Adjacency matrix for an undirected graph must be symmetric (A = A^T).")
     return arr

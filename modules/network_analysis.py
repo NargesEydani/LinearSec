@@ -5,14 +5,19 @@ from core.validation import validate_adjacency_matrix
 from core.matrix_operations import compute_degree_and_laplacian, frobenius_norm
 
 DISCLAIMER = (
-    "توضیح علمی: این آزمایشگاه یک شبیه‌ساز آموزشی بر پایه داده‌های مصنوعی است. "
-    "افزایش درجه یک گره صرفاً نشان‌دهنده ناهنجاری ساختاری در گراف ارتباطات است و "
-    "به‌تنهایی اثبات قطعی وقوع حمله سایبری محسوب نمی‌شود."
+    "Educational Disclaimer: This laboratory is a synthetic-data educational simulator. "
+    "An increase in node degree indicates a structural anomaly in the communication "
+    "graph, not definitive proof of a cyberattack."
 )
 
 
 def get_preset_scenarios() -> dict:
-    """Return synthetic baseline and anomalous network scenarios."""
+    """Return synthetic baseline and anomalous network adjacency matrices.
+
+    Returns:
+        A dictionary with keys ``'nodes'`` (list of node names), ``'baseline'``
+        (normal adjacency matrix), and ``'anomalous_port_scan'`` (anomalous matrix).
+    """
     nodes = ["Workstation-1", "Workstation-2", "App-Server", "DB-Server", "Gateway"]
     baseline = np.array(
         [
@@ -24,7 +29,7 @@ def get_preset_scenarios() -> dict:
         ],
         dtype=np.int64,
     )
-    # Scenario: Workstation-1 suddenly connects to Workstation-2 and DB-Server (lateral movement / scan)
+    # Scenario: Workstation-1 suddenly connects to Workstation-2 and DB-Server
     port_scan = baseline.copy()
     port_scan[0, 1] = port_scan[1, 0] = 1
     port_scan[0, 3] = port_scan[3, 0] = 1
@@ -42,17 +47,35 @@ def analyze_network_anomaly(
     node_names: list[str] | None = None,
     degree_delta_threshold: int = 2,
 ) -> dict:
-    """
-    Compare baseline and current adjacency matrices using degree vectors,
-    Laplacian matrices, Frobenius norm of delta A, and degree z-scores.
+    """Compare baseline and current network topologies to flag structural anomalies.
+
+    Computes degree vectors, Laplacian matrices (``L = D - A``), adjacency difference
+    (``delta_A = A_current - A_baseline``), Frobenius norm ``||delta_A||_F``, and
+    degree Z-scores.
+
+    Args:
+        A_baseline: Symmetric binary adjacency matrix for the baseline network.
+        A_current: Symmetric binary adjacency matrix for the current network.
+        node_names: Optional list of node labels matching the matrix dimension.
+        degree_delta_threshold: Minimum absolute degree change required to flag a node.
+
+    Returns:
+        A dictionary containing adjacency/Laplacian matrices, degree vectors,
+        ``delta_A``, ``frobenius_norm_delta_A``, ``z_scores``, ``flagged_nodes``,
+        ``has_anomaly``, and ``disclaimer``.
+
+    Raises:
+        ValueError: If either adjacency matrix is invalid or their shapes do not match.
     """
     A0 = validate_adjacency_matrix(A_baseline)
     A1 = validate_adjacency_matrix(A_current)
     if A0.shape != A1.shape:
-        raise ValueError("ابعاد ماتریس مجاورت پایه و ماتریس فعلی باید یکسان باشد.")
+        raise ValueError(
+            f"Adjacency matrix dimension mismatch: baseline is {A0.shape} and current is {A1.shape}."
+        )
 
     n = A0.shape[0]
-    labels = node_names if node_names and len(node_names) == n else [f"Node-{i+1}" for i in range(n)]
+    labels = node_names if node_names and len(node_names) == n else [f"Node-{i + 1}" for i in range(n)]
 
     d0, D0, L0 = compute_degree_and_laplacian(A0)
     d1, D1, L1 = compute_degree_and_laplacian(A1)

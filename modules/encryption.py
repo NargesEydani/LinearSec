@@ -8,14 +8,16 @@ from core.matrix_operations import exact_int_determinant, mod_matrix_inverse
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 SECURITY_NOTICE = (
-    "هشدار علمی و امنیتی: Hill Cipher یک الگوریتم کلاسیک و صرفاً آموزشی است. "
-    "به‌دلیل خطی بودن کامل، در برابر حمله متن آشکار معلوم (Known-Plaintext Attack) "
-    "به‌سادگی شکسته می‌شود و برای حفاظت از داده‌های واقعی مناسب نیست."
+    "Security Notice: Hill Cipher is a classical, educational cipher. Because it is "
+    "completely linear, it is trivially broken by a Known-Plaintext Attack and is "
+    "unsuitable for protecting real-world sensitive data."
 )
 
 
 @dataclass
 class HillKeyReport:
+    """Structured analysis report for a Hill Cipher key matrix in Z_26."""
+
     key: np.ndarray
     determinant: int
     det_mod_26: int
@@ -26,7 +28,18 @@ class HillKeyReport:
 
 
 def analyze_hill_key(key_matrix: np.ndarray) -> HillKeyReport:
-    """Check validity of a Hill Cipher key in Z_26 and compute its modular inverse."""
+    """Validate a Hill Cipher key matrix in Z_26 and compute its modular inverse.
+
+    Args:
+        key_matrix: A 2x2 or 3x3 integer matrix.
+
+    Returns:
+        A ``HillKeyReport`` containing the determinant, ``det mod 26``,
+        ``gcd(det mod 26, 26)``, validity flag, and (if valid) the modular inverse.
+
+    Raises:
+        ValueError: If ``key_matrix`` does not have a valid 2x2 or 3x3 integer shape.
+    """
     K = validate_hill_key_shape(key_matrix)
     det = exact_int_determinant(K)
     det_mod = det % 26
@@ -52,6 +65,16 @@ def analyze_hill_key(key_matrix: np.ndarray) -> HillKeyReport:
 
 
 def _text_to_blocks(text: str, block_size: int, pad_char: str = "X") -> tuple[str, list[np.ndarray], int]:
+    """Sanitize, pad, and convert text into numeric column vectors over Z_26.
+
+    Args:
+        text: Input string to be partitioned.
+        block_size: Length of each block vector (2 or 3).
+        pad_char: Single uppercase English letter used for padding.
+
+    Returns:
+        A tuple ``(padded_text, blocks, pad_count)``.
+    """
     cleaned = sanitize_hill_text(text)
     remainder = len(cleaned) % block_size
     pad_count = (block_size - remainder) % block_size
@@ -66,16 +89,40 @@ def _text_to_blocks(text: str, block_size: int, pad_char: str = "X") -> tuple[st
 
 
 def _blocks_to_text(blocks: list[np.ndarray]) -> str:
+    """Convert a sequence of Z_26 numeric vectors back into an uppercase string.
+
+    Args:
+        blocks: List of 1D integer NumPy arrays representing letter indices.
+
+    Returns:
+        Concatenated uppercase alphabetic string.
+    """
     chars = [ALPHABET[int(val) % 26] for vec in blocks for val in vec]
     return "".join(chars)
 
 
 def hill_encrypt(plaintext: str, key_matrix: np.ndarray, pad_char: str = "X") -> dict:
-    """Encrypt plaintext using Hill Cipher and return step-by-step trace."""
+    """Encrypt plaintext using the Hill Cipher and record step-by-step traces.
+
+    Args:
+        plaintext: Input text to encrypt (non-alphabetic characters are stripped).
+        key_matrix: A valid 2x2 or 3x3 integer key matrix invertible modulo 26.
+        pad_char: Padding character appended when text length is not a multiple of
+            the block size (defaults to ``'X'``).
+
+    Returns:
+        A dictionary containing ``mode``, ``padded_input``, ``pad_count``,
+        ``output_text``, ``key_report``, ``steps``, and ``security_notice``.
+
+    Raises:
+        ValueError: If the key matrix is not invertible modulo 26 or the plaintext
+            contains no valid English letters.
+    """
     key_report = analyze_hill_key(key_matrix)
     if not key_report.is_valid:
         raise ValueError(
-            f"کلید نامعتبر است: gcd(det(K) mod 26, 26) = {key_report.gcd_with_26} ≠ 1."
+            f"Invalid key matrix: determinant must be coprime with 26 "
+            f"(got gcd(det(K) mod 26, 26) = {key_report.gcd_with_26})."
         )
 
     K = key_report.key % 26
@@ -111,18 +158,34 @@ def hill_encrypt(plaintext: str, key_matrix: np.ndarray, pad_char: str = "X") ->
 
 
 def hill_decrypt(ciphertext: str, key_matrix: np.ndarray) -> dict:
-    """Decrypt ciphertext using Hill Cipher and return step-by-step trace."""
+    """Decrypt Hill Cipher ciphertext and record step-by-step traces.
+
+    Args:
+        ciphertext: Encrypted text whose cleaned length is a multiple of the key size.
+        key_matrix: The original 2x2 or 3x3 integer key matrix used for encryption.
+
+    Returns:
+        A dictionary containing ``mode``, ``output_text``, ``key_report``,
+        ``steps``, and ``security_notice``.
+
+    Raises:
+        ValueError: If the key matrix is not invertible modulo 26 or the cleaned
+            ciphertext length is not a multiple of the key block size.
+    """
     key_report = analyze_hill_key(key_matrix)
     if not key_report.is_valid or key_report.inverse_key is None:
         raise ValueError(
-            f"کلید نامعتبر است و معکوس پیمانه‌ای ندارد: gcd = {key_report.gcd_with_26}."
+            f"Invalid key matrix: no modular inverse exists modulo 26 "
+            f"(got gcd(det(K) mod 26, 26) = {key_report.gcd_with_26})."
         )
 
     K_inv = key_report.inverse_key
     n = K_inv.shape[0]
     cleaned = sanitize_hill_text(ciphertext)
     if len(cleaned) % n != 0:
-        raise ValueError(f"طول متن رمزشده ({len(cleaned)}) باید مضربی از اندازه بلوک ({n}) باشد.")
+        raise ValueError(
+            f"Invalid ciphertext length: cleaned length ({len(cleaned)}) must be a multiple of block size ({n})."
+        )
 
     _, c_blocks, _ = _text_to_blocks(cleaned, n)
     steps = []

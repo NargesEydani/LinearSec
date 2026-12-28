@@ -25,14 +25,26 @@ HAMMING_7_4_H = np.array(
 )
 
 SCIENTIFIC_NOTE = (
-    "نکته علمی: سندروم صفر (s = 0) تضمین قطعی نبود خطا نیست؛ زیرا اگر بردار خطا خود "
-    "یک کلمه کد معتبر غیرصفر باشد، پنهان می‌ماند. همچنین کدهای بلوکی خطی برای مقابله با "
-    "نویز کانال طراحی شده‌اند و جایگزین احراز اصالت رمزنگاری (مانند HMAC) نیستند."
+    "Scientific Note: A zero syndrome (s = 0) does not guarantee error-free transmission, "
+    "as a non-zero error vector that is itself a valid codeword will go undetected. "
+    "Furthermore, linear block codes protect against random channel noise and do not "
+    "replace cryptographic authentication mechanisms such as HMAC."
 )
 
 
 def supports_single_bit_correction(H: np.ndarray) -> bool:
-    """True iff all columns of H are non-zero and pairwise distinct (d_min >= 3)."""
+    """Check whether a parity-check matrix supports unique single-bit error correction.
+
+    A linear block code has minimum distance ``d_min >= 3`` (and thus uniquely
+    localizes any single-bit error) if and only if all columns of ``H`` are non-zero
+    and pairwise distinct.
+
+    Args:
+        H: Parity-check matrix of shape ``(n - k, n)`` over GF(2).
+
+    Returns:
+        ``True`` if all columns of ``H`` are non-zero and distinct, ``False`` otherwise.
+    """
     cols = [tuple(H[:, j].tolist()) for j in range(H.shape[1])]
     has_zero_col = any(all(v == 0 for v in col) for col in cols)
     return (not has_zero_col) and (len(set(cols)) == len(cols))
@@ -44,9 +56,25 @@ def run_linear_block_code(
     G: np.ndarray = HAMMING_7_4_G,
     H: np.ndarray = HAMMING_7_4_H,
 ) -> dict:
-    """
-    Encode message m -> c = mG (mod 2), optionally flip bits at 1-based `error_positions`,
-    compute syndrome s = Hr^T (mod 2), and attempt single-bit correction if supported.
+    """Encode a binary message, simulate bit errors, and run syndrome decoding over GF(2).
+
+    Computes ``c = mG (mod 2)``, flips bits at the 1-based ``error_positions``,
+    evaluates ``s = Hr^T (mod 2)``, and performs single-bit error correction when
+    supported by ``H``.
+
+    Args:
+        message_bits: Binary string of length ``k`` (4 bits for Hamming(7,4)).
+        error_positions: Optional list of 1-based bit positions (1 to ``n``) to flip.
+        G: Generator matrix of shape ``(k, n)`` over GF(2).
+        H: Parity-check matrix of shape ``(n - k, n)`` over GF(2).
+
+    Returns:
+        A dictionary containing the matrices, original message, codeword, error vector,
+        received vector, syndrome, detection/correction status, and scientific note.
+
+    Raises:
+        ValueError: If ``G`` and ``H`` are incompatible, ``message_bits`` is invalid,
+            or any entry in ``error_positions`` is outside ``[1, n]``.
     """
     G_mat, H_mat = validate_gh_compatibility(G, H)
     k, n = G_mat.shape
@@ -59,7 +87,9 @@ def run_linear_block_code(
     error_vec = np.zeros(n, dtype=np.int64)
     for pos in error_positions or []:
         if not (1 <= pos <= n):
-            raise ValueError(f"موقعیت خطا باید بین 1 تا {n} باشد (مقدار نامعتبر: {pos}).")
+            raise ValueError(
+                f"Invalid error bit position {pos}: must be between 1 and {n}."
+            )
         error_vec[pos - 1] ^= 1
 
     received = (codeword + error_vec) % 2
