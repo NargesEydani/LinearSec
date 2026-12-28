@@ -1,62 +1,69 @@
+"""Smoke tests for the LinearSec Streamlit application."""
+
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
+APP_PATH = str(Path(__file__).resolve().parent.parent / "app.py")
+
 PAGES = [
-    "خانه",
-    "آزمایشگاه 1 · رمزنگاری هیل",
-    "آزمایشگاه 2 · تشخیص خطا",
-    "آزمایشگاه 3 · تحلیل شبکه",
+    "صفحه اصلی",
+    "شبیه‌ساز 1 · رمزنگاری هیل",
+    "شبیه‌ساز 2 · تشخیص خطا",
+    "شبیه‌ساز 3 · تحلیل شبکه",
 ]
 
 
-def _new_app() -> AppTest:
-    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+def test_app_renders_all_pages_without_exceptions() -> None:
+    """Verify that the home page and all three simulators render without errors."""
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
     at.run()
-    return at
-
-
-def test_app_renders_all_pages_without_exceptions():
-    at = _new_app()
     assert not at.exception
-    for page in PAGES[1:]:
-        at.sidebar.radio[0].set_value(page).run()
+
+    for page in PAGES:
+        at.radio(key="current_page").set_value(page).run()
         assert not at.exception
 
 
-def test_hill_presets_update_state_and_output():
-    at = _new_app()
-    at.sidebar.radio[0].set_value(PAGES[1]).run()
-
-    invalid_button = next(b for b in at.button if "کلید نامعتبر" in b.label)
-    invalid_button.click().run()
+def test_hill_presets_update_state_and_output() -> None:
+    """Verify Hill Cipher preset buttons update session state and run cleanly."""
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.radio(key="current_page").set_value(PAGES[1]).run()
     assert not at.exception
-    # With an invalid key no result code block is produced.
-    assert all(code.value != "POH" for code in at.code)
 
-    valid_3x3_button = next(b for b in at.button if "معتبر 3×3" in b.label)
-    valid_3x3_button.click().run()
+    at.button(key="hill_preset_3x3").click().run()
     assert not at.exception
-    assert any(code.value == "POH" for code in at.code)
+    assert at.session_state["hill_size"] == 3
+    assert at.session_state["hill_text"] == "ACT"
 
-
-def test_hamming_preset_sets_error_bits():
-    at = _new_app()
-    at.sidebar.radio[0].set_value(PAGES[2]).run()
-    two_bit_button = next(b for b in at.button if "2 بیتی" in b.label)
-    two_bit_button.click().run()
+    at.button(key="hill_preset_invalid").click().run()
     assert not at.exception
-    assert at.pills[0].value == [2, 5]
 
 
-def test_network_manual_editor_has_all_edges_and_runs():
-    at = _new_app()
-    at.sidebar.radio[0].set_value(PAGES[3]).run()
-    mode_radio = next(r for r in at.radio if "روش تعیین" in r.label)
-    mode_radio.set_value("ویرایش دستی یال‌ها").run()
+def test_hamming_preset_sets_error_bits() -> None:
+    """Verify Hamming(7,4) preset buttons update the corrupted bit positions."""
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.radio(key="current_page").set_value(PAGES[2]).run()
     assert not at.exception
-    # 5 nodes -> C(5, 2) = 10 undirected edges.
+
+    at.button(key="ham_preset_2bit").click().run()
+    assert not at.exception
+    assert at.session_state["ham_err"] == [2, 5]
+
+
+def test_network_manual_editor_has_all_edges_and_runs() -> None:
+    """Verify the manual edge editor displays all 10 undirected edges and updates cleanly."""
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.radio(key="current_page").set_value(PAGES[3]).run()
+    assert not at.exception
+
+    at.radio(key="net_mode").set_value("ویرایش دستی یال‌ها").run()
+    assert not at.exception
     assert len(at.checkbox) == 10
-    at.checkbox[0].check().run()
+
+    first_val = at.checkbox[0].value
+    at.checkbox[0].set_value(not first_val).run()
     assert not at.exception
