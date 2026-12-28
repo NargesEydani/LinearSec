@@ -1,4 +1,4 @@
-<div dir="rtl">
+ <div dir="rtl">
 
 # LinearSec 🔐📐
 
@@ -142,7 +142,9 @@ LinearSec/
 └── assets/
     ├── images/
     └── styles/
+```
 
+</div>
 
 ---
 
@@ -247,4 +249,4 @@ pytest
 - تکمیل مستندات ریاضی و دانشگاهی.
 - انتشار نسخه آنلاین پروژه.
 
----
+---</div>
