@@ -10,7 +10,6 @@
 [![Plotly](https://img.shields.io/badge/Plotly-5.20+-3F4F75.svg)](https://plotly.com/)
 [![Pytest](https://img.shields.io/badge/Tested%20with-Pytest-0A9EDC.svg)](https://docs.pytest.org/)
 
-
 **LinearSec** یک پروژه آموزشی برای نمایش کاربرد مفاهیم جبر خطی در حوزه امنیت اطلاعات است. در این پروژه، مفاهیم ریاضی از طریق پیاده‌سازی الگوریتم‌ها و آزمایش‌های محاسباتی به مسائل مرتبط با رمزنگاری، تشخیص و اصلاح خطا و تحلیل شبکه پیوند داده می‌شوند.
 
 هدف اصلی پروژه این است که دانشجویان بتوانند کاربرد عملی مفاهیم جبر خطی را در مسائل مرتبط با امنیت اطلاعات بهتر درک کنند.
@@ -87,8 +86,8 @@
 
 ## 📁 ساختار پروژه
 
-\</div>
-\<div dir="ltr">
+</div>
+<div dir="ltr">
 
 ```text
 LinearSec/
@@ -107,15 +106,15 @@ LinearSec/
     └── test_network.py
 ```
 
-\</div>
-\<div dir="rtl">
+</div>
+<div dir="rtl">
 
 ## ⚙️ نصب و راه‌اندازی
 
 ابتدا مخزن پروژه را دریافت کنید:
 
-\</div>
-\<div dir="ltr">
+</div>
+<div dir="ltr">
 
 ```bash
 git clone https://github.com/Khalilidev/LinearSec.git
@@ -145,7 +144,8 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-\</div> \<div dir="rtl">
+</div>
+<div dir="rtl">
 
 در نسخه فعلی، هسته محاسباتی و تست‌های پروژه پیاده‌سازی شده‌اند و رابط کاربری وب با استفاده از Streamlit در مرحله بعد به پروژه اضافه خواهد شد.
 
@@ -153,14 +153,15 @@ pip install -r requirements.txt
 
 برای اجرای تست‌های واحد پروژه، دستور زیر را اجرا کنید:
 
-\</div> \<div dir="ltr">
+</div>
+<div dir="ltr">
 
 ```bash
 pytest -v
 ```
 
-\</div>
-\<div dir="rtl">
+</div>
+<div dir="rtl">
 
 این تست‌ها عملکرد عملیات ریاضی و قابلیت‌های اصلی ماژول‌های پروژه را بررسی می‌کنند.
 
@@ -183,8 +184,4 @@ pytest -v
 
 برای مثال، الگوریتم هیل یک روش رمزنگاری کلاسیک و آموزشی است و برای حفاظت از اطلاعات حساس در سامانه‌های واقعی مناسب نیست.
 
----
-
-**LinearSec؛ جایی که جبر خطی به امنیت اطلاعات می‌رسد.**
-
-\</div>
+</div>
