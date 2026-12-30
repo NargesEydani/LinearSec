@@ -91,19 +91,34 @@
 
 ```text
 LinearSec/
-├── README.md
-├── requirements.txt
+├── app.py                              # نقطه ورود اپلیکیشن، مسیریابی و مدیریت نشست
+├── .streamlit/
+│   └── config.toml                     # تنظیمات تم و پیکربندی Streamlit
+├── components/
+│   └── ui.py                           # کامپوننت‌های قابل استفاده مجدد رابط کاربری
+├── styles/
+│   └── style.css                       # استایل‌های متمرکز (فونت وزیرمتن، RTL و LTR ریاضی)
 ├── core/
-│   ├── matrix_operations.py
-│   └── validation.py
+│   ├── matrix_operations.py            # عملیات دقیق ماتریسی (دترمینان، الحاقی، معکوس پیمانه‌ای و GF(2))
+│   ├── validation.py                   # پاک‌سازی و اعتبارسنجی ورودی‌ها
+│   └── visualization.py                # تولید نمودارهای تعاملی Plotly و فرمول‌های LaTeX
 ├── modules/
-│   ├── encryption.py
-│   ├── error_detection.py
-│   └── network_analysis.py
-└── tests/
-    ├── test_encryption.py
-    ├── test_error_detection.py
-    └── test_network.py
+│   ├── encryption.py                   # منطق Hill Cipher و بازیابی کلید (KPA)
+│   ├── error_detection.py              # منطق Hamming(7,4)، سندروم و فاصله کمینه
+│   └── network_analysis.py             # تحلیل گراف، لاپلاسی و شاخص‌های ساختاری/طیفی
+├── docs/
+│   ├── math_foundations.md             # مستندات کامل ریاضی و الگوریتم‌ها
+│   ├── architecture.md                 # مستندات معماری و جریان داده
+│   └── style.css                       # استایل پیش‌نمایش فارسی مستندات
+├── tests/
+│   ├── test_encryption.py              # تست‌های واحد Hill Cipher
+│   ├── test_error_detection.py         # تست‌های واحد Hamming(7,4)
+│   ├── test_network.py                 # تست‌های واحد تحلیل شبکه
+│   ├── test_visualization.py           # تست‌های نمودارها و LaTeX
+│   ├── test_backend_enhancements.py    # تست‌های KPA، فاصله کمینه و شاخص‌های طیفی
+│   └── test_app_smoke.py               # تست‌های یکپارچه رابط کاربری (AppTest)
+├── pytest.ini
+└── requirements.txt
 ```
 
 </div>
