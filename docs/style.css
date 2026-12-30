@@ -1,0 +1,19 @@
+@import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap');
+
+body {
+    font-family: 'Vazirmatn', system-ui, sans-serif !important;
+    direction: rtl;
+    text-align: right;
+    line-height: 1.9;
+}
+
+code, pre, .katex, .katex-display {
+    font-family: 'JetBrains Mono', monospace !important;
+    direction: ltr !important;
+    unicode-bidi: isolate;
+}
+
+pre {
+    text-align: left !important;
+}

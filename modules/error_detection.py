@@ -50,6 +50,76 @@ def supports_single_bit_correction(H: np.ndarray) -> bool:
     return (not has_zero_col) and (len(set(cols)) == len(cols))
 
 
+def build_syndrome_table(H: np.ndarray) -> dict:
+    """Build the syndrome lookup table for a parity-check matrix over GF(2).
+
+    Args:
+        H: Parity-check matrix of shape ``(r, n)`` over GF(2).
+
+    Returns:
+        A dictionary with ``H`` (normalized copy), ``columns`` (one tuple per bit
+        position, 1-based order), ``syndrome_to_bit`` mapping each non-zero column
+        syndrome tuple to its first matching 1-based bit position, and
+        ``unique_nonzero_columns`` indicating single-bit correction capability.
+
+    Raises:
+        ValueError: If ``H`` is not a 2D binary matrix with at least one row and column.
+    """
+    H_arr = np.asarray(H, dtype=np.int64) % 2
+    if H_arr.ndim != 2 or H_arr.shape[0] < 1 or H_arr.shape[1] < 1:
+        raise ValueError("Parity-check matrix H must be a non-empty 2D binary matrix.")
+    columns = [tuple(int(v) for v in H_arr[:, j]) for j in range(H_arr.shape[1])]
+    syndrome_to_bit: dict[tuple[int, ...], int] = {}
+    for position, column in enumerate(columns, start=1):
+        if any(column) and column not in syndrome_to_bit:
+            syndrome_to_bit[column] = position
+    return {
+        "H": H_arr,
+        "columns": columns,
+        "syndrome_to_bit": syndrome_to_bit,
+        "unique_nonzero_columns": supports_single_bit_correction(H_arr),
+    }
+
+
+def compute_minimum_distance(G: np.ndarray, max_message_bits: int = 12) -> int:
+    """Compute the minimum Hamming distance of a binary linear code.
+
+    Enumerates every non-zero message of a ``k``-bit message space and takes the
+    minimum Hamming weight of the resulting non-zero codewords ``c = mG mod 2``.
+
+    Args:
+        G: Generator matrix of shape ``(k, n)`` over GF(2).
+        max_message_bits: Safety limit on ``k`` because exhaustive enumeration is
+            exponential in ``k`` (defaults to 12, i.e. at most 4095 codewords).
+
+    Returns:
+        The minimum distance ``d_min`` as an integer (0 if the code contains a
+        non-zero message with an all-zero codeword, i.e. G is rank-deficient).
+
+    Raises:
+        ValueError: If ``G`` is not a 2D binary matrix, has ``k < 1``, or exceeds
+            ``max_message_bits``.
+    """
+    G_arr = np.asarray(G, dtype=np.int64) % 2
+    if G_arr.ndim != 2 or G_arr.shape[0] < 1 or G_arr.shape[1] < 1:
+        raise ValueError("Generator matrix G must be a non-empty 2D binary matrix.")
+    k = G_arr.shape[0]
+    if k > max_message_bits:
+        raise ValueError(
+            f"Minimum distance enumeration supports at most {max_message_bits} message bits, got k={k}."
+        )
+    min_weight: int | None = None
+    for value in range(1, 1 << k):
+        message = np.array([(value >> bit) & 1 for bit in range(k)], dtype=np.int64)
+        codeword = gf2_matmul(message, G_arr)
+        weight = int(np.sum(codeword))
+        if min_weight is None or weight < min_weight:
+            min_weight = weight
+            if min_weight == 0:
+                break
+    return int(min_weight) if min_weight is not None else 0
+
+
 def run_linear_block_code(
     message_bits: str,
     error_positions: list[int] | None = None,
@@ -70,7 +140,9 @@ def run_linear_block_code(
 
     Returns:
         A dictionary containing the matrices, original message, codeword, error vector,
-        received vector, syndrome, detection/correction status, and scientific note.
+        received vector, syndrome, detection/correction status (``correction_status``,
+        ``error_weight``, ``minimum_distance``, ``corrected_codeword_valid`` and related
+        flags), recovered message, and scientific note.
 
     Raises:
         ValueError: If ``G`` and ``H`` are incompatible, ``message_bits`` is invalid,
@@ -83,7 +155,7 @@ def run_linear_block_code(
     # Step 1: Encoding
     codeword = gf2_matmul(m, G_mat)
 
-    # Step 2: Channel Error Simulation (1-based indices)
+    # Step 2: Channel Error Simulation (1-based indices; repeated indices cancel in GF(2))
     error_vec = np.zeros(n, dtype=np.int64)
     for pos in error_positions or []:
         if not (1 <= pos <= n):
@@ -110,6 +182,22 @@ def run_linear_block_code(
                 corrected_codeword[col_idx] ^= 1
                 break
 
+    error_weight = int(np.sum(error_vec))
+    corrected_codeword_valid = bool(
+        np.all(gf2_matmul(H_mat, corrected_codeword) == 0)
+    )
+
+    if not error_detected:
+        correction_status = "no_error" if error_weight == 0 else "undetected_error"
+    elif located_bit_pos is None:
+        correction_status = "uncorrectable"
+    else:
+        actual_error_at_located = int(error_vec[located_bit_pos - 1]) == 1
+        if error_weight == 1 and actual_error_at_located:
+            correction_status = "corrected"
+        else:
+            correction_status = "miscorrected"
+
     return {
         "k": k,
         "n": n,
@@ -117,13 +205,23 @@ def run_linear_block_code(
         "H": H_mat,
         "message": m,
         "codeword": codeword,
+        "codeword_weight": int(np.sum(codeword)),
         "error_vector": error_vec,
+        "error_weight": error_weight,
         "received": received,
         "syndrome": syndrome,
+        "syndrome_weight": int(np.sum(syndrome)),
         "error_detected": error_detected,
         "supports_single_bit_correction": can_correct,
         "located_bit_position": located_bit_pos,
         "corrected_codeword": corrected_codeword,
+        "corrected_codeword_valid": corrected_codeword_valid,
+        "correction_status": correction_status,
+        "corrected": correction_status == "corrected",
+        "miscorrected": correction_status == "miscorrected",
+        "undetected_error": correction_status == "undetected_error",
+        "uncorrectable": correction_status == "uncorrectable",
+        "minimum_distance": compute_minimum_distance(G_mat),
         "recovered_message": corrected_codeword[:k],
         "scientific_note": SCIENTIFIC_NOTE,
     }

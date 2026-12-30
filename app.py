@@ -2,9 +2,28 @@
 
 from __future__ import annotations
 
+from html import escape
+from pathlib import Path
+
 import numpy as np
 import streamlit as st
 
+from components.ui import (
+    AlertPanel,
+    DashboardCard,
+    FormulaPanel,
+    InformationCard,
+    InputPanel,
+    MatrixGrid,
+    PageHeader,
+    PrimaryButton,
+    ResultPanel,
+    SecondaryButton,
+    SectionDivider,
+    SectionHeading,
+    SidebarNavigation,
+    StatusBadge,
+)
 from core.validation import sanitize_hill_text
 from core.visualization import (
     matrix_to_latex,
@@ -14,8 +33,18 @@ from core.visualization import (
     plot_syndrome_comparison,
     vector_to_latex,
 )
-from modules.encryption import analyze_hill_key, hill_decrypt, hill_encrypt
-from modules.error_detection import HAMMING_7_4_G, HAMMING_7_4_H, run_linear_block_code
+from modules.encryption import (
+    analyze_hill_key,
+    hill_decrypt,
+    hill_encrypt,
+    recover_hill_key,
+)
+from modules.error_detection import (
+    HAMMING_7_4_G,
+    HAMMING_7_4_H,
+    compute_minimum_distance,
+    run_linear_block_code,
+)
 from modules.network_analysis import analyze_network_anomaly, get_preset_scenarios
 
 st.set_page_config(
@@ -76,18 +105,22 @@ NET_MODE_MANUAL = "ویرایش دستی یال‌ها"
 NET_SCENARIO_LABELS = {
     "normal": "وضعیت عادی (خط پایه)",
     "port_scan": "پویش پورت توسط Workstation-1",
+    "db_exfil": "نشت داده از DB-Server به Workstation-2 و Gateway",
+}
+NET_SCENARIO_MATRIX_KEYS = {
+    "normal": "baseline",
+    "port_scan": "anomalous_port_scan",
+    "db_exfil": "anomalous_db_exfil",
+}
+HAMMING_STATUS_LABELS = {
+    "no_error": "بدون خطا",
+    "corrected": "تصحیح‌شده",
+    "undetected_error": "خطای پنهان",
+    "uncorrectable": "غیرقابل‌تصحیح",
+    "miscorrected": "تصحیح اشتباه",
 }
 
 PLOTLY_CONFIG = {"displaylogo": False, "responsive": True}
-
-
-def is_dark_theme() -> bool:
-    """Detect whether the active Streamlit theme is dark."""
-    try:
-        theme = st.context.theme
-        return getattr(theme, "type", None) == "dark"
-    except Exception:
-        return False
 
 
 def ensure_state(key: str, default) -> None:
@@ -96,826 +129,23 @@ def ensure_state(key: str, default) -> None:
         st.session_state[key] = default
 
 
-def inject_global_css(dark_mode: bool) -> None:
-    """Load Vazirmatn font via <link> and inject theme-aware RTL styling."""
-    if dark_mode:
-        palette = {
-            "ACCENT": "#60A5FA",
-            "ACCENT_STRONG": "#2563EB",
-            "ACCENT_CYAN": "#22D3EE",
-            "ACCENT_SOFT": "rgba(96, 165, 250, 0.13)",
-            "GUIDE_BG": "rgba(15, 23, 42, 0.72)",
-            "SURFACE": "rgba(15, 23, 42, 0.76)",
-            "SURFACE_2": "rgba(30, 41, 59, 0.58)",
-            "SIDEBAR_BG": "#090E1A",
-            "APP_BG": "#060A14",
-            "GLOW_1": "rgba(37, 99, 235, 0.18)",
-            "GLOW_2": "rgba(6, 182, 212, 0.10)",
-            "GRID": "rgba(148, 163, 184, 0.04)",
-            "HIGHLIGHT": "rgba(255, 255, 255, 0.045)",
-            "INPUT_BG": "rgba(15, 23, 42, 0.90)",
-            "METRIC_BG": "rgba(30, 41, 59, 0.65)",
-            "SHADOW": "0 14px 36px -22px rgba(0, 0, 0, 0.65)",
-            "SHADOW_HOVER": "0 20px 44px -20px rgba(2, 8, 23, 0.80)",
-            "BORDER": "rgba(148, 163, 184, 0.16)",
-            "BORDER_STRONG": "rgba(96, 165, 250, 0.42)",
-            "TEXT": "#F1F5F9",
-            "MUTED": "#94A3B8",
-            "DANGER": "#F87171",
-            "DANGER_BG": "rgba(248, 113, 113, 0.12)",
-            "SUCCESS": "#34D399",
-            "SUCCESS_BG": "rgba(52, 211, 153, 0.12)",
-            "WARNING": "#FBBF24",
-            "WARNING_BG": "rgba(251, 191, 36, 0.11)",
-            "INFO_BG": "rgba(96, 165, 250, 0.10)",
-            "CODE_BG": "rgba(148, 163, 184, 0.13)",
-        }
-    else:
-        palette = {
-            "ACCENT": "#2563EB",
-            "ACCENT_STRONG": "#1D4ED8",
-            "ACCENT_CYAN": "#0891B2",
-            "ACCENT_SOFT": "rgba(37, 99, 235, 0.08)",
-            "GUIDE_BG": "rgba(255, 255, 255, 0.85)",
-            "SURFACE": "rgba(255, 255, 255, 0.88)",
-            "SURFACE_2": "rgba(248, 250, 252, 0.92)",
-            "SIDEBAR_BG": "#FFFFFF",
-            "APP_BG": "#F4F7FB",
-            "GLOW_1": "rgba(37, 99, 235, 0.07)",
-            "GLOW_2": "rgba(6, 182, 212, 0.05)",
-            "GRID": "rgba(15, 23, 42, 0.03)",
-            "HIGHLIGHT": "rgba(255, 255, 255, 0.90)",
-            "INPUT_BG": "#FFFFFF",
-            "METRIC_BG": "rgba(248, 250, 252, 0.96)",
-            "SHADOW": "0 12px 32px -20px rgba(15, 23, 42, 0.18)",
-            "SHADOW_HOVER": "0 18px 42px -18px rgba(37, 99, 235, 0.18)",
-            "BORDER": "rgba(15, 23, 42, 0.09)",
-            "BORDER_STRONG": "rgba(37, 99, 235, 0.35)",
-            "TEXT": "#0F172A",
-            "MUTED": "#64748B",
-            "DANGER": "#DC2626",
-            "DANGER_BG": "rgba(220, 38, 38, 0.07)",
-            "SUCCESS": "#059669",
-            "SUCCESS_BG": "rgba(5, 150, 105, 0.08)",
-            "WARNING": "#B45309",
-            "WARNING_BG": "rgba(217, 119, 6, 0.09)",
-            "INFO_BG": "rgba(37, 99, 235, 0.06)",
-            "CODE_BG": "rgba(15, 23, 42, 0.05)",
-        }
-
-    st.markdown(
-        """
-        <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-        <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" />
-        <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-        """,
-        unsafe_allow_html=True,
-    )
-
-    css_template = """
-    :root {
-        --ls-accent: __ACCENT__;
-        --ls-accent-strong: __ACCENT_STRONG__;
-        --ls-accent-cyan: __ACCENT_CYAN__;
-        --ls-accent-soft: __ACCENT_SOFT__;
-        --ls-guide-bg: __GUIDE_BG__;
-        --ls-surface: __SURFACE__;
-        --ls-surface-2: __SURFACE_2__;
-        --ls-sidebar-bg: __SIDEBAR_BG__;
-        --ls-border: __BORDER__;
-        --ls-border-strong: __BORDER_STRONG__;
-        --ls-text: __TEXT__;
-        --ls-muted: __MUTED__;
-        --ls-danger: __DANGER__;
-        --ls-danger-bg: __DANGER_BG__;
-        --ls-success: __SUCCESS__;
-        --ls-success-bg: __SUCCESS_BG__;
-        --ls-warning: __WARNING__;
-        --ls-warning-bg: __WARNING_BG__;
-        --ls-info-bg: __INFO_BG__;
-        --ls-code-bg: __CODE_BG__;
-        --ls-input-bg: __INPUT_BG__;
-        --ls-metric-bg: __METRIC_BG__;
-        --ls-shadow: __SHADOW__;
-        --ls-shadow-hover: __SHADOW_HOVER__;
-        --ls-grid: __GRID__;
-        --ls-highlight: __HIGHLIGHT__;
-    }
-
-    html, body, .stApp, [class*="css"],
-    [data-testid="stAppViewContainer"], [data-testid="stSidebar"], [data-testid="stMain"],
-    [data-testid="stMarkdownContainer"] p,
-    [data-testid="stMarkdownContainer"] li,
-    [data-testid="stMarkdownContainer"] table,
-    [data-testid="stWidgetLabel"] p,
-    [data-testid="stMetricLabel"] p,
-    [data-testid="stTab"] p,
-    button, input, textarea, select {
-        font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
-    }
-
-    code, pre, kbd, samp,
-    [data-testid="stMarkdownContainer"] code,
-    [data-testid="stMarkdownContainer"] pre {
-        font-family: 'JetBrains Mono', 'Consolas', monospace !important;
-    }
-
-    /* Hide Streamlit header anchor link icons that overlap RTL headings */
-    [data-testid="stHeaderActionElements"] {
-        display: none !important;
-    }
-
-    /* Background */
-    [data-testid="stApp"] {
-        background:
-            radial-gradient(960px 480px at 85% -6%, __GLOW_1__, transparent 60%),
-            radial-gradient(720px 380px at 4% 106%, __GLOW_2__, transparent 60%),
-            linear-gradient(var(--ls-grid) 1px, transparent 1px),
-            linear-gradient(90deg, var(--ls-grid) 1px, transparent 1px),
-            __APP_BG__;
-        background-size: auto, auto, 44px 44px, 44px 44px, auto;
-        background-attachment: fixed;
-    }
-
-    [data-testid="stMainBlockContainer"] {
-        padding: 2.8rem clamp(1rem, 2.5vw, 2.2rem) 2.5rem !important;
-        max-width: 1220px;
-    }
-
-    [data-testid="stMain"], [data-testid="stSidebar"], [data-testid="stMainBlockContainer"] {
-        direction: rtl;
-    }
-    [data-testid="stMarkdownContainer"], .stMarkdown, [data-testid="stCaptionContainer"] {
-        direction: rtl;
-        text-align: right;
-    }
-    [data-testid="stMarkdownContainer"] ol,
-    [data-testid="stMarkdownContainer"] ul {
-        direction: rtl !important;
-        text-align: right !important;
-        padding-right: 1.5rem !important;
-        padding-left: 0 !important;
-        margin: 0.4rem 0 !important;
-    }
-    [data-testid="stMarkdownContainer"] li {
-        text-align: right !important;
-    }
-    [data-testid="stMain"] [data-testid="stMarkdownContainer"] p {
-        font-size: 0.92rem;
-        line-height: 1.9;
-    }
-    [data-testid="stCaptionContainer"], .stCaption {
-        font-size: 0.8rem !important;
-        line-height: 1.8;
-        color: var(--ls-muted);
-    }
-
-    /* Keep formulas, code, inputs, and charts strictly LTR */
-    .katex, .katex-display, [data-testid="stLatex"], code, pre,
-    [data-testid="stCode"], .js-plotly-plot {
-        direction: ltr !important;
-        unicode-bidi: isolate;
-    }
-    [data-testid="stLatex"], .katex-display {
-        text-align: center !important;
-        overflow-x: auto;
-        overflow-y: hidden;
-    }
-    input[type="text"], input[type="number"], textarea {
-        direction: ltr !important;
-        text-align: left !important;
-    }
-    [data-testid="stSelectbox"] input[type="text"] {
-        direction: rtl !important;
-        text-align: right !important;
-    }
-
-    /* Hide default Streamlit top chrome */
-    [data-testid="stBaseButton-header"], [data-testid="stMainMenuButton"],
-    [data-testid="stAppDeployButton"] {
-        display: none !important;
-    }
-    [data-testid="stHeader"] {
-        background: transparent !important;
-    }
-
-    /* Sidebar */
-    [data-testid="stSidebar"] {
-        width: 260px !important;
-        min-width: 260px !important;
-        background: var(--ls-sidebar-bg) !important;
-        border-left: 1px solid var(--ls-border);
-    }
-    .ls-brand {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        direction: rtl;
-        padding: 0.3rem 0.15rem;
-    }
-    .ls-brand-mark {
-        flex: 0 0 42px;
-        width: 42px;
-        height: 42px;
-        border-radius: 12px;
-        display: grid;
-        place-items: center;
-        background: linear-gradient(135deg, #2563EB 0%, #0891B2 100%);
-        color: #FFFFFF;
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 1.4rem;
-        font-weight: 700;
-        box-shadow: 0 10px 24px -8px rgba(37, 99, 235, 0.55);
-    }
-    .ls-brand-name {
-        direction: ltr;
-        text-align: right;
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 1.15rem;
-        font-weight: 700;
-        color: var(--ls-text);
-        line-height: 1.2;
-    }
-    .ls-brand-sub {
-        color: var(--ls-muted);
-        font-size: 0.72rem;
-        margin-top: 0.15rem;
-    }
-    .ls-side-rule {
-        height: 1px;
-        margin: 0.8rem 0;
-        background: linear-gradient(90deg, transparent, var(--ls-border), transparent);
-    }
-    .ls-side-tip {
-        direction: rtl;
-        padding: 0.8rem 0.85rem;
-        border-radius: 14px;
-        border: 1px solid var(--ls-border);
-        background: var(--ls-surface);
-    }
-    .ls-side-tip-label {
-        color: var(--ls-accent);
-        font-size: 0.78rem;
-        font-weight: 700;
-        margin-bottom: 0.3rem;
-    }
-    .ls-side-tip p {
-        margin: 0;
-        color: var(--ls-muted);
-        font-size: 0.76rem !important;
-        line-height: 1.75 !important;
-    }
-    .ls-theme-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        margin-top: 0.7rem;
-        padding: 0.32rem 0.65rem;
-        border-radius: 999px;
-        border: 1px solid var(--ls-border);
-        background: var(--ls-surface);
-        color: var(--ls-muted);
-        font-size: 0.72rem;
-    }
-    .ls-theme-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--ls-accent-cyan);
-    }
-
-    /* Sidebar radio nav */
-    [data-testid="stSidebar"] [data-testid="stRadioOption"] {
-        width: 100%;
-        padding: 0.58rem 0.75rem;
-        border-radius: 11px;
-        border: 1px solid transparent;
-        color: var(--ls-muted) !important;
-        transition: all 0.15s ease;
-    }
-    [data-testid="stSidebar"] [data-testid="stRadioOption"] > div:first-of-type > div:first-of-type {
-        display: none !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stRadioOption"]:hover {
-        background: var(--ls-accent-soft);
-        color: var(--ls-text) !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] {
-        background: var(--ls-accent-soft);
-        border-color: var(--ls-border-strong);
-        color: var(--ls-text) !important;
-        font-weight: 700;
-        box-shadow: inset -3px 0 0 0 var(--ls-accent);
-    }
-
-    /* Containers, buttons, tabs, metrics */
-    [data-testid="stVerticalBlockBorderWrapper"] {
-        border-radius: 16px !important;
-        border: 1px solid var(--ls-border) !important;
-        background: var(--ls-surface) !important;
-        box-shadow: var(--ls-shadow) !important;
-        padding: 1.05rem 1.15rem !important;
-    }
-    [data-testid="stBaseButton-primary"] {
-        border-radius: 11px !important;
-        font-weight: 700 !important;
-        font-size: 0.86rem !important;
-        color: #FFFFFF !important;
-        border: none !important;
-        background: linear-gradient(120deg, #2563EB 0%, #0891B2 100%) !important;
-        box-shadow: 0 10px 22px -10px rgba(37, 99, 235, 0.65) !important;
-    }
-    [data-testid="stBaseButton-secondary"], .stButton > button {
-        border-radius: 11px !important;
-        font-weight: 600 !important;
-        font-size: 0.83rem !important;
-        background: var(--ls-surface) !important;
-        border: 1px solid var(--ls-border) !important;
-        color: var(--ls-text) !important;
-    }
-    [data-testid="stBaseButton-secondary"]:hover, .stButton > button:hover {
-        border-color: var(--ls-border-strong) !important;
-        background: var(--ls-accent-soft) !important;
-        color: var(--ls-accent) !important;
-    }
-    .stTabs [role="tablist"] {
-        display: inline-flex;
-        gap: 0.25rem;
-        padding: 0.28rem !important;
-        border: 1px solid var(--ls-border) !important;
-        border-radius: 13px !important;
-        background: var(--ls-surface) !important;
-    }
-    [data-testid="stTab"] {
-        border-radius: 9px !important;
-        padding: 0.45rem 0.9rem !important;
-        color: var(--ls-muted) !important;
-    }
-    [data-testid="stTab"][aria-selected="true"] {
-        color: #FFFFFF !important;
-        background: linear-gradient(135deg, #2563EB 0%, #0891B2 100%) !important;
-    }
-    .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {
-        display: none !important;
-    }
-    [data-testid="stMetric"] {
-        background: var(--ls-metric-bg) !important;
-        border: 1px solid var(--ls-border) !important;
-        border-radius: 13px !important;
-        padding: 0.7rem 0.85rem !important;
-    }
-    [data-testid="stMetricValue"] {
-        direction: rtl;
-        text-align: right;
-        font-size: 1.4rem !important;
-        font-weight: 700 !important;
-        color: var(--ls-text);
-    }
-
-    /* Hero section */
-    .st-key-home_hero {
-        position: relative;
-        overflow: hidden;
-        padding: 2rem 2.1rem !important;
-        border-radius: 22px !important;
-        border: 1px solid rgba(147, 197, 253, 0.20) !important;
-        background: linear-gradient(135deg, #070D1D 0%, #0F2347 55%, #0B3554 100%) !important;
-        box-shadow: 0 26px 64px -28px rgba(2, 8, 23, 0.75) !important;
-    }
-    .ls-hero-eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        direction: ltr;
-        margin-bottom: 0.9rem;
-        padding: 0.3rem 0.7rem;
-        border-radius: 999px;
-        border: 1px solid rgba(147, 197, 253, 0.25);
-        background: rgba(37, 99, 235, 0.18);
-        color: #BFDBFE;
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 0.65rem;
-        font-weight: 600;
-        letter-spacing: 0.11em;
-    }
-    .ls-pulse {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #22D3EE;
-        display: inline-block;
-    }
-    h1.ls-hero-title {
-        margin: 0 0 0.75rem !important;
-        color: #F8FAFC !important;
-        font-size: clamp(1.55rem, 2.3vw, 2.25rem) !important;
-        font-weight: 800 !important;
-        line-height: 1.5 !important;
-    }
-    .ls-swoosh {
-        color: #7DD3FC;
-    }
-    .ls-hero-desc {
-        max-width: 600px;
-        margin: 0 0 1.15rem !important;
-        color: #CBD5E1 !important;
-        font-size: 0.94rem !important;
-        line-height: 1.95 !important;
-    }
-    .ls-orbit-visual {
-        position: relative;
-        width: 100%;
-        max-width: 210px;
-        aspect-ratio: 1 / 1;
-        margin-inline: auto;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-    .ls-orbit-ring {
-        position: absolute;
-        border-radius: 50%;
-    }
-    .ls-orbit-ring.ring-1 {
-        width: 76%;
-        height: 76%;
-        border: 1px dashed rgba(147, 197, 253, 0.35);
-    }
-    .ls-orbit-ring.ring-2 {
-        width: 100%;
-        height: 100%;
-        border: 1px solid rgba(147, 197, 253, 0.14);
-    }
-    .ls-orbit-core {
-        position: relative;
-        z-index: 2;
-        width: 48%;
-        height: 48%;
-        border-radius: 50%;
-        padding: 2px;
-        background: linear-gradient(135deg, #3B82F6, #22D3EE);
-    }
-    .ls-orbit-core-inner {
-        width: 100%;
-        height: 100%;
-        border-radius: 50%;
-        background: #060C1B;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-    }
-    .ls-orbit-core .glyph {
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 1.8rem;
-        font-weight: 700;
-        color: #93C5FD;
-        line-height: 1;
-    }
-    .ls-orbit-core .sub {
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 0.48rem;
-        letter-spacing: 0.1em;
-        color: #94A3B8;
-        margin-top: 0.15rem;
-    }
-    .ls-chip {
-        position: absolute;
-        z-index: 3;
-        direction: ltr;
-        padding: 0.25rem 0.5rem;
-        border-radius: 8px;
-        border: 1px solid rgba(147, 197, 253, 0.22);
-        background: rgba(6, 12, 27, 0.88);
-        color: #DBEAFE;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.6rem;
-    }
-    .ls-chip.c1 { top: 2%; left: -6%; }
-    .ls-chip.c2 { bottom: 2%; right: -6%; }
-
-    /* Headers, guides, cards, notes */
-    .ls-page-head {
-        display: flex;
-        align-items: center;
-        gap: 0.85rem;
-        direction: rtl;
-        margin-bottom: 0.35rem;
-    }
-    .ls-page-icon {
-        flex: 0 0 46px;
-        width: 46px;
-        height: 46px;
-        border-radius: 13px;
-        display: grid;
-        place-items: center;
-        color: var(--ls-accent);
-        background: var(--ls-accent-soft);
-        border: 1px solid var(--ls-border-strong);
-    }
-    .ls-page-icon svg { width: 22px; height: 22px; }
-    .ls-page-kicker {
-        direction: ltr;
-        text-align: right;
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 0.65rem;
-        font-weight: 700;
-        letter-spacing: 0.14em;
-        color: var(--ls-accent);
-    }
-    h1.ls-page-title {
-        margin: 0 !important;
-        font-size: 1.55rem !important;
-        font-weight: 800 !important;
-        color: var(--ls-text);
-    }
-    .ls-section-head {
-        margin: 1.4rem 0 0.7rem;
-    }
-    .ls-eyebrow {
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 0.68rem;
-        font-weight: 700;
-        letter-spacing: 0.14em;
-        color: var(--ls-accent);
-    }
-    .ls-section-head h2 {
-        margin: 0.1rem 0 0 !important;
-        font-size: 1.28rem !important;
-        font-weight: 800 !important;
-        color: var(--ls-text);
-    }
-    .ls-guide {
-        background: var(--ls-guide-bg);
-        border: 1px solid var(--ls-border);
-        border-right: 3px solid var(--ls-accent);
-        border-radius: 14px;
-        padding: 0.9rem 1.05rem;
-        margin-bottom: 0.6rem;
-        font-size: 0.88rem;
-        line-height: 1.85;
-        color: var(--ls-text);
-    }
-    .ls-guide-title {
-        font-weight: 800;
-        font-size: 0.85rem;
-        color: var(--ls-accent);
-        margin-bottom: 0.25rem;
-    }
-    .ls-guide-steps {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.4rem 1rem;
-        margin-top: 0.55rem;
-    }
-    .ls-guide-step {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.5rem;
-    }
-    .ls-guide-step-num {
-        flex: 0 0 1.4rem;
-        width: 1.4rem;
-        height: 1.4rem;
-        margin-top: 0.15rem;
-        border-radius: 7px;
-        background: var(--ls-accent-soft);
-        color: var(--ls-accent);
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 0.72rem;
-        font-weight: 700;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-    }
-    .ls-note {
-        border-radius: 13px;
-        padding: 0.8rem 0.95rem;
-        margin: 0.45rem 0;
-        border: 1px solid var(--ls-border);
-        border-right: 3px solid var(--ls-accent);
-        background: var(--ls-info-bg);
-        line-height: 1.85;
-        font-size: 0.86rem;
-        color: var(--ls-text);
-    }
-    .ls-note-title { font-weight: 800; margin-bottom: 0.15rem; }
-    .ls-note.warning { border-right-color: var(--ls-warning); background: var(--ls-warning-bg); }
-    .ls-note.warning .ls-note-title { color: var(--ls-warning); }
-    .ls-note.danger { border-right-color: var(--ls-danger); background: var(--ls-danger-bg); }
-    .ls-note.danger .ls-note-title { color: var(--ls-danger); }
-    .ls-note.success { border-right-color: var(--ls-success); background: var(--ls-success-bg); }
-    .ls-note.success .ls-note-title { color: var(--ls-success); }
-
-    /* Home simulator cards & honesty */
-    .st-key-home_lab_card_1, .st-key-home_lab_card_2, .st-key-home_lab_card_3 {
-        padding: 1.15rem !important;
-        border-radius: 18px !important;
-        border: 1px solid var(--ls-border) !important;
-        background: var(--ls-surface) !important;
-        box-shadow: var(--ls-shadow) !important;
-    }
-    .ls-lab-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 0.7rem;
-    }
-    .ls-lab-index {
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 0.7rem;
-        font-weight: 700;
-        color: var(--ls-accent);
-    }
-    .ls-lab-tag {
-        direction: ltr;
-        padding: 0.2rem 0.5rem;
-        border-radius: 999px;
-        background: var(--ls-code-bg);
-        color: var(--ls-muted);
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.62rem;
-    }
-    .ls-lab-icon {
-        width: 42px;
-        height: 42px;
-        margin-bottom: 0.7rem;
-        border-radius: 12px;
-        display: grid;
-        place-items: center;
-        color: var(--ls-accent);
-        background: var(--ls-accent-soft);
-        border: 1px solid var(--ls-border-strong);
-    }
-    .ls-lab-icon svg { width: 20px; height: 20px; }
-    h3.ls-lab-card-title {
-        margin: 0 0 0.35rem !important;
-        font-size: 1.05rem !important;
-        font-weight: 800 !important;
-        color: var(--ls-text);
-    }
-    p.ls-lab-card-desc {
-        margin: 0 0 0.7rem !important;
-        color: var(--ls-muted) !important;
-        font-size: 0.84rem !important;
-        line-height: 1.85 !important;
-    }
-    .ls-tags {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        gap: 0.35rem;
-        margin: 0 0 0.7rem;
-        padding: 0;
-        list-style: none;
-        direction: ltr;
-    }
-    .ls-tags li {
-        padding: 0.22rem 0.5rem;
-        border-radius: 6px;
-        background: var(--ls-accent-soft);
-        color: var(--ls-accent);
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 0.65rem;
-        font-weight: 600;
-    }
-    .ls-honesty {
-        margin-top: 1.4rem;
-        padding: 1.1rem 1.2rem;
-        border-radius: 18px;
-        border: 1px solid var(--ls-border);
-        border-right: 3px solid var(--ls-warning);
-        background: var(--ls-surface);
-    }
-    .ls-honesty-head {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        margin-bottom: 0.85rem;
-    }
-    .ls-honesty-icon {
-        width: 38px;
-        height: 38px;
-        border-radius: 11px;
-        display: grid;
-        place-items: center;
-        color: var(--ls-warning);
-        background: var(--ls-warning-bg);
-    }
-    .ls-honesty-icon svg { width: 20px; height: 20px; }
-    .ls-honesty-head h3 {
-        margin: 0.1rem 0 0 !important;
-        font-size: 0.98rem !important;
-        font-weight: 800 !important;
-        color: var(--ls-text);
-    }
-    .ls-honesty-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.7rem;
-    }
-    .ls-honesty-item {
-        padding: 0.7rem 0.8rem;
-        border-radius: 12px;
-        border: 1px solid var(--ls-border);
-        background: var(--ls-surface-2);
-    }
-    .ls-honesty-tag {
-        display: inline-block;
-        margin-bottom: 0.3rem;
-        direction: ltr;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.62rem;
-        font-weight: 600;
-        color: var(--ls-warning);
-    }
-    .ls-honesty-item p {
-        margin: 0 !important;
-        color: var(--ls-muted);
-        font-size: 0.8rem;
-        line-height: 1.8;
-    }
-    .ls-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        margin-top: 1.8rem;
-        padding-top: 0.9rem;
-        border-top: 1px solid var(--ls-border);
-        color: var(--ls-muted);
-        font-size: 0.75rem;
-    }
-    .ls-footer-brand { font-family: 'Space Grotesk', sans-serif; font-weight: 700; color: var(--ls-text); }
-    .ls-footer-right { direction: ltr; font-family: 'Space Grotesk', sans-serif; font-size: 0.7rem; }
-
-    /* Bit grid & RTL tables */
-    .ls-bitgrid {
-        display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 0.45rem;
-        direction: ltr;
-        margin: 0.5rem 0 0.35rem;
-    }
-    .ls-bit-cell {
-        border: 1px solid var(--ls-border);
-        border-radius: 12px;
-        padding: 0.45rem 0.2rem;
-        text-align: center;
-        background: var(--ls-metric-bg);
-    }
-    .ls-bit-cell.is-error { border-color: var(--ls-danger); background: var(--ls-danger-bg); }
-    .ls-bit-cell.is-corrected { outline: 2px solid var(--ls-success); outline-offset: -2px; }
-    .ls-bit-index { font-size: 0.68rem; color: var(--ls-muted); font-family: 'JetBrains Mono', monospace; }
-    .ls-bit-value { font-size: 1.3rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--ls-text); }
-    .ls-bit-meta { font-size: 0.6rem; color: var(--ls-muted); font-family: 'JetBrains Mono', monospace; }
-    .ls-table-wrap {
-        max-height: 320px;
-        overflow-y: auto;
-        border: 1px solid var(--ls-border);
-        border-radius: 12px;
-        background: var(--ls-surface-2);
-    }
-    .ls-table { width: 100%; border-collapse: collapse; direction: rtl; font-size: 0.86rem; }
-    .ls-table th {
-        text-align: right;
-        font-weight: 700;
-        font-size: 0.76rem;
-        color: var(--ls-muted);
-        background: var(--ls-code-bg);
-        border-bottom: 1px solid var(--ls-border);
-        padding: 0.58rem 0.65rem;
-    }
-    .ls-table td { padding: 0.52rem 0.65rem; border-bottom: 1px solid var(--ls-border); }
-    .ls-table .ltr { direction: ltr; text-align: right; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; }
-    .ls-ltr { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
-
-    @media (max-width: 900px) {
-        .ls-honesty-grid, .ls-guide-steps { grid-template-columns: 1fr; }
-    }
-    @media (max-width: 768px) {
-        .ls-bitgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    }
-    """
-
-    css = css_template
-    for key, value in palette.items():
-        css = css.replace(f"__{key}__", value)
+def inject_global_css() -> None:
+    """Inject the centralized LinearSec stylesheet from styles/style.css."""
+    css_path = Path(__file__).resolve().parent / "styles" / "style.css"
+    css = css_path.read_text(encoding="utf-8")
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 
-def render_lab_header(icon: str, kicker: str, title: str) -> None:
-    """Render the page header shared by all simulators."""
-    st.markdown(
-        '<div class="ls-page-head">'
-        f'<div class="ls-page-icon">{icon}</div>'
-        '<div class="ls-page-head-text">'
-        f'<div class="ls-page-kicker">{kicker}</div>'
-        f'<h1 class="ls-page-title">{title}</h1>'
-        "</div></div>",
-        unsafe_allow_html=True,
-    )
+def render_lab_header(
+    icon: str,
+    kicker: str,
+    title: str,
+    subtitle: str | None = None,
+    badge: str | None = None,
+    badge_tone: str = "info",
+) -> None:
+    """Render the shared page header for all simulators."""
+    PageHeader(icon, kicker, title, subtitle, badge, badge_tone)
 
 
 def render_guide(what: str, steps: list[str]) -> None:
@@ -928,25 +158,18 @@ def render_guide(what: str, steps: list[str]) -> None:
         for index, step in enumerate(steps, start=1)
     )
     st.markdown(
-        '<div class="ls-guide">'
+        '<aside class="ls-guide" aria-label="راهنمای سریع">'
         '<div class="ls-guide-title">راهنمای سریع</div>'
         f"<div>{what}</div>"
         f'<div class="ls-guide-steps">{steps_html}</div>'
-        "</div>",
+        "</aside>",
         unsafe_allow_html=True,
     )
 
 
 def render_note(kind: str, title: str, body: str) -> None:
-    """Render a styled semantic note box."""
-    css_class = "" if kind == "info" else f" {kind}"
-    st.markdown(
-        f'<div class="ls-note{css_class}">'
-        f'<div class="ls-note-title">{title}</div>'
-        f"<div>{body}</div>"
-        "</div>",
-        unsafe_allow_html=True,
-    )
+    """Render a semantic alert panel (delegates to the shared component)."""
+    AlertPanel(kind, title, body)
 
 
 def render_footer() -> None:
@@ -977,6 +200,31 @@ def apply_hill_preset(size: int, key: list[list[int]], text: str, mode: str) -> 
     for r, row in enumerate(key):
         for c, value in enumerate(row):
             st.session_state[f"hill_k_{size}_{r}_{c}"] = int(value)
+    kpa_plain = "HILLCIPHER" if size == 2 else "LINEARSECURE"
+    st.session_state["hill_kpa_plain"] = kpa_plain
+    try:
+        st.session_state["hill_kpa_cipher"] = hill_encrypt(
+            kpa_plain, np.array(key, dtype=np.int64)
+        )["output_text"]
+    except (ValueError, TypeError):
+        st.session_state["hill_kpa_cipher"] = ""
+
+
+def fill_hill_kpa_from_current_key(plain: str) -> None:
+    """Encrypt the KPA sample plaintext with the current key inputs."""
+    size = int(st.session_state.get("hill_size", 2))
+    key = np.array(
+        [
+            [int(st.session_state.get(f"hill_k_{size}_{r}_{c}", 0)) for c in range(size)]
+            for r in range(size)
+        ],
+        dtype=np.int64,
+    )
+    st.session_state["hill_kpa_plain"] = plain
+    try:
+        st.session_state["hill_kpa_cipher"] = hill_encrypt(plain, key)["output_text"]
+    except (ValueError, TypeError):
+        st.session_state["hill_kpa_cipher"] = ""
 
 
 def apply_hamming_preset(message: str, error_positions: list[int]) -> None:
@@ -988,11 +236,8 @@ def apply_hamming_preset(message: str, error_positions: list[int]) -> None:
 def sync_network_edges(scenario_key: str) -> None:
     """Synchronize manual edge checkbox keys with a preset scenario."""
     scenarios = get_preset_scenarios()
-    matrix = (
-        scenarios["anomalous_port_scan"]
-        if scenario_key == "port_scan"
-        else scenarios["baseline"]
-    )
+    matrix_key = NET_SCENARIO_MATRIX_KEYS.get(scenario_key, "baseline")
+    matrix = scenarios[matrix_key]
     n = matrix.shape[0]
     for i in range(n):
         for j in range(i + 1, n):
@@ -1041,7 +286,7 @@ def _home_lab_card_html(
 
 
 def render_home() -> None:
-    """Render a clean, academic landing page for LinearSec."""
+    """Render a balanced cybersecurity dashboard landing page for LinearSec."""
     hero_copy = (
         '<div class="ls-hero-copy">'
         '<div class="ls-hero-eyebrow"><span class="ls-pulse"></span>'
@@ -1052,17 +297,30 @@ def render_home() -> None:
         "LinearSec یک محیط شبیه‌سازی تعاملی برای بررسی کاربرد عملی ماتریس‌ها، حساب پیمانه‌ای، "
         "میدان متناهی GF(2) و نظریه گراف در مسائل رمزنگاری، تشخیص خطا و تحلیل شبکه است."
         "</p>"
+        '<div class="ls-hero-stats">'
+        '<div class="ls-hero-stat"><span class="ls-hero-stat-value">3</span>'
+        '<span class="ls-hero-stat-label">شبیه‌ساز تعاملی</span></div>'
+        '<div class="ls-hero-stat"><span class="ls-hero-stat-value">Z_26</span>'
+        '<span class="ls-hero-stat-label">حساب پیمانه‌ای</span></div>'
+        '<div class="ls-hero-stat"><span class="ls-hero-stat-value">GF(2)</span>'
+        '<span class="ls-hero-stat-label">کد خطی و سندرم</span></div>'
+        "</div>"
         "</div>"
     )
     orbit_visual = (
         '<div class="ls-orbit-visual" aria-hidden="true">'
         '<div class="ls-orbit-ring ring-1"></div>'
         '<div class="ls-orbit-ring ring-2"></div>'
+        '<div class="ls-orbit-dots">'
+        '<span class="ls-orbit-dot d1"></span>'
+        '<span class="ls-orbit-dot d2"></span>'
+        '<span class="ls-orbit-dot d3"></span>'
+        "</div>"
         '<div class="ls-orbit-core"><div class="ls-orbit-core-inner">'
         '<span class="glyph">λ</span><span class="sub">LinearSec</span>'
         "</div></div>"
         '<span class="ls-chip c1">C ≡ K·P (mod 26)</span>'
-        '<span class="ls-chip c2">s = H·rᵀ (mod 2)</span>'
+        '<span class="ls-chip c2">s = H·r^T (mod 2)</span>'
         "</div>"
     )
 
@@ -1070,22 +328,19 @@ def render_home() -> None:
         hero_copy_col, hero_visual_col = st.columns([1.6, 0.75], gap="medium")
         with hero_copy_col:
             st.markdown(hero_copy, unsafe_allow_html=True)
-            st.button(
-                "ورود به شبیه‌ساز 1 ←",
+            PrimaryButton(
+                "شروع با شبیه‌ساز 1 ←",
                 key="home_hero_cta",
-                type="primary",
                 on_click=go_to_page,
                 args=(PAGES[1],),
             )
         with hero_visual_col:
             st.markdown(orbit_visual, unsafe_allow_html=True)
 
-    st.markdown(
-        '<div class="ls-section-head">'
-        '<span class="ls-eyebrow">SIMULATORS</span>'
-        "<h2>شبیه‌سازهای تعاملی</h2>"
-        "</div>",
-        unsafe_allow_html=True,
+    SectionHeading(
+        "SIMULATORS",
+        "شبیه‌سازهای تعاملی",
+        "سه محیط مستقل برای اتصال مفاهیم جبر خطی به مسائل رمزنگاری، تشخیص خطا و تحلیل شبکه.",
     )
 
     sim_cards = [
@@ -1093,44 +348,44 @@ def render_home() -> None:
             "home_lab_card_1",
             "home_go_lab1",
             "SIM 01",
-            "Z26 · Modular Arithmetic",
+            "Z_26 · Mod 26",
             ICON_KEY,
-            "رمزنگاری ماتریسی (Hill Cipher)",
+            "رمزنگاری ماتریسی هیل",
             "رمزگذاری و رمزگشایی بلوکی با ماتریس کلید 2×2 و 3×3، بررسی معکوس‌پذیری "
             "در پیمانه 26 و نمایش گام‌به‌گام ضرب ماتریسی.",
             ["Hill Cipher", "Modular Inverse"],
-            "باز کردن شبیه‌ساز 1 ←",
+            "ورود به شبیه‌ساز 1 ←",
             PAGES[1],
         ),
         (
             "home_lab_card_2",
             "home_go_lab2",
             "SIM 02",
-            "GF(2) · Linear Block Codes",
+            "GF(2) · Hamming",
             ICON_SIGNAL,
             "تشخیص و تصحیح خطا (Hamming 7,4)",
             "کدگذاری پیام‌های 4 بیتی در میدان GF(2)، شبیه‌سازی خطای کانال "
             "و مکان‌یابی خطای تک‌بیتی با محاسبه سندروم.",
             ["Hamming(7,4)", "Syndrome"],
-            "باز کردن شبیه‌ساز 2 ←",
+            "ورود به شبیه‌ساز 2 ←",
             PAGES[2],
         ),
         (
             "home_lab_card_3",
             "home_go_lab3",
             "SIM 03",
-            "Graph Theory · Laplacian",
+            "Graph Theory",
             ICON_NETWORK,
             "تحلیل ناهنجاری شبکه",
             "مدل‌سازی ارتباطات شبکه با ماتریس مجاورت و لاپلاسی، ویرایش دستی یال‌ها "
             "و شناسایی گره‌های دارای تغییر ساختار غیرمعمول.",
             ["Adjacency", "Laplacian"],
-            "باز کردن شبیه‌ساز 3 ←",
+            "ورود به شبیه‌ساز 3 ←",
             PAGES[3],
         ),
     ]
 
-    columns = st.columns(3)
+    columns = st.columns(3, gap="medium")
     for column, (
         card_key,
         button_key,
@@ -1149,40 +404,82 @@ def render_home() -> None:
                     _home_lab_card_html(index, tag, icon, title, description, tags),
                     unsafe_allow_html=True,
                 )
-                st.button(
+                SecondaryButton(
                     button_label,
                     key=button_key,
-                    width="stretch",
-                    type="primary",
                     on_click=go_to_page,
                     args=(target_page,),
                 )
 
+    SectionHeading(
+        "HOW IT WORKS",
+        "مسیر یادگیری در سه گام",
+        "از یک سناریوی آماده شروع کنید، پارامترها را زنده تغییر دهید و سپس فرمول‌ها را بررسی کنید.",
+    )
+    flow_steps = [
+        (
+            "01",
+            "سناریو را انتخاب کنید",
+            "از مثال‌های آماده هر شبیه‌ساز شروع کنید تا رفتار ماتریس‌ها را سریع ببینید.",
+        ),
+        (
+            "02",
+            "پارامترها را تغییر دهید",
+            "کلید، پیام یا یال‌های شبکه را ویرایش کنید و نتیجه را به‌صورت زنده در نمودارها و ماتریس‌ها دنبال کنید.",
+        ),
+        (
+            "03",
+            "ریاضیات را اتصال دهید",
+            "در تب «مبانی و فرمول‌های ریاضی» هر شبیه‌ساز، فرمول‌ها و محدودیت‌های علمی را ببینید.",
+        ),
+    ]
+    flow_columns = st.columns(3, gap="medium")
+    for column, (number, step_title, step_body) in zip(flow_columns, flow_steps):
+        with column:
+            st.markdown(
+                DashboardCard(
+                    step_title,
+                    f"<p>{step_body}</p>",
+                    tag=number,
+                    class_name="ls-step-card",
+                ),
+                unsafe_allow_html=True,
+            )
+
+    honesty_items = [
+        (
+            "HILL CIPHER",
+            "رمزنگاری هیل",
+            "الگوریتم هیل کلاسیک و خطی است و در برابر حمله متن آشکار معلوم "
+            '(<span class="ls-ltr">Known-Plaintext Attack</span>) آسیب‌پذیر است؛ کاربرد آن صرفاً آموزشی است.',
+        ),
+        (
+            "HAMMING(7,4)",
+            "کد Hamming(7,4)",
+            "برای تصحیح خطای تک‌بیتی کانال طراحی شده و جایگزین مکانیزم‌های احراز اصالت "
+            "رمزنگاری مانند HMAC نیست.",
+        ),
+        (
+            "NETWORK ANALYSIS",
+            "تحلیل شبکه",
+            "تحلیل‌ها روی گراف‌های مصنوعی انجام می‌شوند و ناهنجاری ساختاری به‌تنهایی اثبات "
+            "وقوع حمله سایبری نیست.",
+        ),
+    ]
+    honesty_cards = "".join(
+        InformationCard(title, f"<p>{body}</p>", tag=tag, tone="warning")
+        for tag, title, body in honesty_items
+    )
     st.markdown(
         '<div class="ls-honesty">'
         '<div class="ls-honesty-head">'
-        f'<div class="ls-honesty-icon">{ICON_SHIELD}</div>'
+        f'<div class="ls-honesty-icon" aria-hidden="true">{ICON_SHIELD}</div>'
         "<div>"
         '<span class="ls-eyebrow">ACADEMIC SCOPE</span>'
         "<h3>محدوده علمی و آموزشی پروژه</h3>"
         "</div></div>"
-        '<div class="ls-honesty-grid">'
-        '<div class="ls-honesty-item">'
-        '<span class="ls-honesty-tag">HILL CIPHER</span>'
-        "<p>الگوریتم هیل کلاسیک و خطی است و در برابر حمله متن آشکار معلوم "
-        '(<span class="ls-ltr">Known-Plaintext Attack</span>) آسیب‌پذیر است؛ کاربرد آن صرفاً آموزشی است.</p>'
-        "</div>"
-        '<div class="ls-honesty-item">'
-        '<span class="ls-honesty-tag">HAMMING(7,4)</span>'
-        "<p>برای تصحیح خطای تک‌بیتی کانال طراحی شده و جایگزین مکانیزم‌های احراز اصالت "
-        "رمزنگاری مانند HMAC نیست.</p>"
-        "</div>"
-        '<div class="ls-honesty-item">'
-        '<span class="ls-honesty-tag">NETWORK ANALYSIS</span>'
-        "<p>تحلیل‌ها روی گراف‌های مصنوعی انجام می‌شوند و ناهنجاری ساختاری به‌تنهایی اثبات "
-        "وقوع حمله سایبری نیست.</p>"
-        "</div>"
-        "</div></div>",
+        f'<div class="ls-honesty-grid">{honesty_cards}</div>'
+        "</div>",
         unsafe_allow_html=True,
     )
 
@@ -1199,15 +496,22 @@ def _hill_invalid_key_reason(gcd_value: int) -> str:
     return "دترمینان زوج است؛ بنابراین با 26 متباین نیست."
 
 
-def render_lab_hill_cipher(dark_mode: bool) -> None:
+def render_lab_hill_cipher(dark_mode: bool = True) -> None:
     """Render Simulator 1 (Hill Cipher) with live presets and step-by-step math."""
-    render_lab_header(ICON_KEY, "SIM 01 · HILL CIPHER", "رمزنگاری ماتریسی هیل")
+    render_lab_header(
+        ICON_KEY,
+        "SIM 01 · HILL CIPHER",
+        "رمزنگاری ماتریسی هیل",
+        "رمزگذاری و رمزگشایی بلوکی با ضرب ماتریس در حلقه Z_26 و بررسی معکوس‌پذیری کلید.",
+        "آموزشی · Z_26",
+        "info",
+    )
     render_guide(
-        "متن انگلیسی به بردارهای عددی تبدیل شده، در ماتریس کلید ضرب می‌شود و با ماتریس معکوس <code>K⁻¹</code> رمزگشایی می‌گردد. تمام محاسبات با اعداد صحیح دقیق انجام می‌شوند.",
+        "متن انگلیسی به بردارهای عددی تبدیل شده، در ماتریس کلید ضرب می‌شود و با ماتریس معکوس <code>K^-1</code> رمزگشایی می‌گردد. تمام محاسبات با اعداد صحیح دقیق انجام می‌شوند.",
         [
             "برای شروع سریع یکی از <b>مثال‌های آماده</b> را انتخاب کنید.",
             "اندازه ماتریس، درایه‌های کلید و متن ورودی را در بخش تنظیمات تغییر دهید.",
-            "اعتبار کلید، دترمینان و ماتریس معکوس <code>K⁻¹</code> را بررسی کنید.",
+            "اعتبار کلید، دترمینان و ماتریس معکوس <code>K^-1</code> را بررسی کنید.",
             "جزئیات ضرب ماتریسی هر بلوک را در بخش نمایش گام‌به‌گام مشاهده کنید.",
         ],
     )
@@ -1220,46 +524,56 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
             for c in range(size):
                 ensure_state(f"hill_k_{size}_{r}_{c}", defaults[r][c])
 
-    tab_lab, tab_theory = st.tabs(["محیط شبیه‌سازی", "مبانی و فرمول‌های ریاضی"])
+    tab_lab, tab_theory = st.tabs(
+        ["محیط شبیه‌سازی", "مبانی و فرمول‌های ریاضی"],
+        key="hill_tabs",
+        default="محیط شبیه‌سازی",
+    )
 
     with tab_lab:
-        st.markdown("#### مثال‌های آماده")
-        p1, p2, p3, p4 = st.columns(4)
-        p1.button(
-            "معتبر 2×2 (HI)",
-            key="hill_preset_2x2",
-            width="stretch",
-            on_click=apply_hill_preset,
-            args=(2, HILL_DEFAULT_KEYS[2], "HI", HILL_MODES[0]),
+        st.markdown(
+            '<div class="ls-block-label">مثال‌های آماده</div>',
+            unsafe_allow_html=True,
         )
-        p2.button(
-            "معتبر 3×3 (ACT)",
-            key="hill_preset_3x3",
-            width="stretch",
-            on_click=apply_hill_preset,
-            args=(3, HILL_DEFAULT_KEYS[3], "ACT", HILL_MODES[0]),
-        )
-        p3.button(
-            "نمونه Padding (HELLO)",
-            key="hill_preset_pad",
-            width="stretch",
-            on_click=apply_hill_preset,
-            args=(2, HILL_DEFAULT_KEYS[2], "HELLO", HILL_MODES[0]),
-        )
-        p4.button(
-            "تست کلید نامعتبر",
-            key="hill_preset_invalid",
-            width="stretch",
-            on_click=apply_hill_preset,
-            args=(2, [[2, 4], [1, 3]], "HELLO", HILL_MODES[0]),
-        )
+        p1, p2, p3, p4 = st.columns(4, gap="small")
+        with p1:
+            SecondaryButton(
+                "معتبر 2×2",
+                key="hill_preset_2x2",
+                on_click=apply_hill_preset,
+                args=(2, HILL_DEFAULT_KEYS[2], "HI", HILL_MODES[0]),
+            )
+        with p2:
+            SecondaryButton(
+                "معتبر 3×3",
+                key="hill_preset_3x3",
+                on_click=apply_hill_preset,
+                args=(3, HILL_DEFAULT_KEYS[3], "ACT", HILL_MODES[0]),
+            )
+        with p3:
+            SecondaryButton(
+                "پدینگ HELLO",
+                key="hill_preset_pad",
+                on_click=apply_hill_preset,
+                args=(2, HILL_DEFAULT_KEYS[2], "HELLO", HILL_MODES[0]),
+            )
+        with p4:
+            SecondaryButton(
+                "کلید نامعتبر",
+                key="hill_preset_invalid",
+                on_click=apply_hill_preset,
+                args=(2, [[2, 4], [1, 3]], "HELLO", HILL_MODES[0]),
+            )
 
-        st.divider()
+        SectionDivider()
         col_cfg, col_res = st.columns([1, 1.4], gap="large")
 
         with col_cfg:
-            with st.container(border=True):
-                st.subheader("تنظیمات ورودی")
+            with InputPanel(
+                "تنظیمات ورودی",
+                subtitle="حالت عملیات، اندازه و درایه‌های ماتریس کلید و متن ورودی",
+                badge="ورودی کاربر",
+            ):
                 mode_label = st.radio(
                     "حالت عملیات",
                     HILL_MODES,
@@ -1275,7 +589,7 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
                     key="hill_size",
                 )
 
-                st.markdown("**درایه‌های ماتریس کلید $K$ (اعداد صحیح):**")
+                st.markdown("**درایه‌های ماتریس کلید $K$:**")
                 key_values: list[list[int]] = []
                 for r in range(size):
                     row_cols = st.columns(size)
@@ -1290,6 +604,10 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
                     key_values.append(row)
 
                 K = np.array(key_values, dtype=np.int64)
+                st.markdown(
+                    MatrixGrid("پیش‌نمایش زنده ماتریس کلید K", K),
+                    unsafe_allow_html=True,
+                )
                 text_input = st.text_input(
                     "متن ورودی (حروف انگلیسی A-Z)",
                     key="hill_text",
@@ -1305,14 +623,17 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
         report = analyze_hill_key(K)
 
         with col_res:
-            with st.container(border=True):
-                st.subheader("بررسی اعتبار کلید در $\\mathbb{Z}_{26}$")
+            with ResultPanel(
+                "بررسی اعتبار کلید در Z_26",
+                subtitle="شرط لازم و کافی برای وجود ماتریس معکوس پیمانه‌ای",
+                badge="اعتبارسنجی",
+            ):
                 m1, m2 = st.columns(2)
                 m1.metric("دترمینان det(K)", report.determinant)
                 m2.metric("det(K) mod 26", report.det_mod_26)
                 m3, m4 = st.columns(2)
                 m3.metric("gcd(det, 26)", report.gcd_with_26)
-                m4.metric("det⁻¹ mod 26", report.det_inv if report.det_inv is not None else "—")
+                m4.metric("det^-1 mod 26", report.det_inv if report.det_inv is not None else "—")
 
                 if report.is_valid and report.inverse_key is not None:
                     render_note(
@@ -1320,11 +641,8 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
                         "کلید معتبر است",
                         "دترمینان با 26 متباین است؛ بنابراین ماتریس معکوس پیمانه‌ای وجود دارد.",
                     )
-                    kc1, kc2 = st.columns(2)
-                    with kc1:
-                        st.latex(matrix_to_latex(K % 26, name=r"K \bmod 26"))
-                    with kc2:
-                        st.latex(matrix_to_latex(report.inverse_key, name=r"K^{-1} \bmod 26"))
+                    st.latex(matrix_to_latex(K % 26, name=r"K \bmod 26"))
+                    st.latex(matrix_to_latex(report.inverse_key, name=r"K^{-1} \bmod 26"))
                 else:
                     render_note(
                         "danger",
@@ -1333,8 +651,12 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
                         f"کلید معکوس‌پذیر نیست. {_hill_invalid_key_reason(report.gcd_with_26)}",
                     )
 
-            with st.container(border=True):
-                st.subheader(f"نتیجه {'رمزگذاری' if is_encrypt else 'رمزگشایی'}")
+            with ResultPanel(
+                f"نتیجه {'رمزگذاری' if is_encrypt else 'رمزگشایی'}",
+                subtitle="خروجی نهایی و نمایش گام‌به‌گام ضرب ماتریسی",
+                badge="خروجی",
+                badge_tone="accent",
+            ):
                 result: dict | None = None
                 error_message: str | None = None
 
@@ -1367,7 +689,7 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
 
                     M = (K % 26) if is_encrypt else report.inverse_key
                     steps = result["steps"]
-                    with st.expander(f"نمایش گام‌به‌گام ضرب ماتریسی ({len(steps)} بلوک)", expanded=True):
+                    with st.expander("نمایش گام‌به‌گام ضرب ماتریسی", expanded=True):
                         for step in steps[:15]:
                             st.markdown(
                                 f"**بلوک {step['block_index']}:** `{step['input_chars']}` ⟶ `{step['output_chars']}`"
@@ -1387,18 +709,118 @@ def render_lab_hill_cipher(dark_mode: bool) -> None:
                         '(<span class="ls-ltr">Known-Plaintext Attack</span>) آسیب‌پذیر است؛ بنابراین فقط کاربرد آموزشی دارد.',
                     )
 
+        with ResultPanel(
+            "بازیابی کلید با حمله متن آشکار معلوم (KPA)",
+            subtitle="آزمون آسیب‌پذیری الگوریتم خطی هیل در برابر Known-Plaintext Attack",
+            badge="آزمون امنیتی",
+            badge_tone="warning",
+        ):
+            st.markdown(
+                "چون رمز هیل خطی است، با n بلوک مستقل خطی از متن آشکار و متن رمز متناظر، "
+                "کلید به‌صورت زیر بازیابی می‌شود:"
+            )
+            st.latex(r"K \equiv C\,P^{-1} \pmod{26}")
+            st.caption(
+                "این آزمایش نشان می‌دهد چرا Hill Cipher برای حفاظت واقعی از داده امن نیست."
+            )
+            sample_plain = "HILLCIPHER" if size == 2 else "LINEARSECURE"
+            sample_cipher = ""
+            if report.is_valid:
+                try:
+                    sample_cipher = hill_encrypt(sample_plain, K)["output_text"]
+                except (ValueError, TypeError):
+                    sample_cipher = ""
+            if "hill_kpa_plain" not in st.session_state:
+                st.session_state["hill_kpa_plain"] = sample_plain
+            if "hill_kpa_cipher" not in st.session_state:
+                st.session_state["hill_kpa_cipher"] = sample_cipher
+
+            kp1, kp2 = st.columns(2, gap="medium")
+            with kp1:
+                known_plain = st.text_input(
+                    "متن آشکار معلوم (A-Z)",
+                    key="hill_kpa_plain",
+                    help="برای بازیابی کلید n×n به دست‌کم n بلوک با طول n حرف نیاز است.",
+                )
+            with kp2:
+                known_cipher = st.text_input(
+                    "متن رمز متناظر (A-Z)",
+                    key="hill_kpa_cipher",
+                )
+            SecondaryButton(
+                "پرکردن خودکار متن رمز از کلید فعلی",
+                key="hill_kpa_fill",
+                on_click=fill_hill_kpa_from_current_key,
+                args=(sample_plain,),
+            )
+
+            if not report.is_valid:
+                st.caption("برای اجرای این آزمون، ابتدا یک کلید معتبر در بخش تنظیمات وارد کنید.")
+            else:
+                try:
+                    recovered = recover_hill_key(known_plain, known_cipher, key_size=size)
+                except (ValueError, TypeError) as exc:
+                    recovered = None
+                    err_text = str(exc)
+                    if "lengths differ" in err_text:
+                        reason = "طول متن آشکار و متن رمز پس از پاک‌سازی یکسان نیست."
+                    elif "multiple of key size" in err_text:
+                        reason = f"طول متن‌ها باید مضربی از اندازه کلید ({size}) باشد."
+                    elif "At least" in err_text:
+                        reason = f"برای کلید {size}×{size} به دست‌کم {size * size} حرف (چند بلوک) نیاز است."
+                    elif "Could not recover" in err_text:
+                        reason = "بلوک‌های متن آشکار مستقل خطی نیستند یا متن رمز با این کلید مطابقت ندارد."
+                    else:
+                        reason = "ورودی‌ها باید شامل حروف انگلیسی A-Z باشند."
+                    render_note(
+                        "info",
+                        "کلید بازیابی نشد",
+                        f"{reason} می‌توانید با دکمه «پرکردن از کلید فعلی» یک جفت متن سازگار بسازید.",
+                    )
+
+                if recovered is not None:
+                    recovered_key = recovered["key"]
+                    matches_current = bool(np.array_equal(recovered_key, K % 26))
+                    rk1, rk2 = st.columns([1.1, 1.25], gap="large")
+                    with rk1:
+                        st.latex(matrix_to_latex(recovered_key, name=r"K_{\mathrm{KPA}}"))
+                    with rk2:
+                        q1, q2 = st.columns(2)
+                        q1.metric(
+                            "بلوک‌های استفاده‌شده",
+                            " و ".join(str(b) for b in recovered["blocks_used"]),
+                        )
+                        q2.metric("بلوک‌های تأییدشده", recovered["verified_blocks"])
+                        if matches_current:
+                            render_note(
+                                "danger",
+                                "کلید اصلی با موفقیت بازیابی شد",
+                                "کلید بازیابی‌شده دقیقاً با کلید فعلی یکسان است؛ این یعنی حمله KPA عملاً "
+                                "امنیت Hill Cipher را از بین می‌برد.",
+                            )
+                        else:
+                            render_note(
+                                "warning",
+                                "کلید بازیابی‌شده با کلید فعلی متفاوت است",
+                                "متن آشکار و رمز واردشده با کلید فعلی هماهنگ نیستند، اما یک کلید سازگار با "
+                                "همه بلوک‌های داده‌شده پیدا شد.",
+                            )
+
     with tab_theory:
-        with st.container(border=True):
-            st.subheader("مبانی ریاضی الگوریتم هیل (Hill Cipher)")
+        with FormulaPanel(
+            "مبانی ریاضی الگوریتم هیل (Hill Cipher)",
+            subtitle="نگاشت حروف، شرط معکوس‌پذیری کلید و فرمول‌های رمزگذاری و رمزگشایی",
+            badge="Z_26",
+        ):
             st.markdown(
                 "**1. نگاشت حروف:** حروف انگلیسی `A` تا `Z` به اعداد `0` تا `25` نگاشت می‌شوند."
             )
-            st.divider()
+            SectionDivider()
             st.markdown(
                 "**2. شرط معکوس‌پذیری کلید در $\\mathbb{Z}_{26}$:** دترمینان ماتریس کلید باید با 26 متباین باشد:"
             )
             st.latex(r"\gcd(\det(K) \bmod 26,\; 26) = 1")
-            st.divider()
+            SectionDivider()
             st.markdown("**3. فرمول‌های رمزگذاری، رمزگشایی و معکوس پیمانه‌ای:**")
             st.latex(r"C \equiv K \cdot P \pmod{26} \qquad , \qquad P \equiv K^{-1} \cdot C \pmod{26}")
             st.latex(r"K^{-1} \equiv \det(K)^{-1} \cdot \operatorname{adj}(K) \pmod{26}")
@@ -1419,8 +841,14 @@ def _render_bit_grid(result: dict) -> None:
             classes.append("is-error")
         if is_corrected:
             classes.append("is-corrected")
+        state_parts = [f"بیت {idx + 1}", f"دریافتی {int(result['received'][idx])}"]
+        if is_error:
+            state_parts.append("دارای خطا")
+        if is_corrected:
+            state_parts.append("تصحیح‌شده")
         cells.append(
-            f'<div class="{" ".join(classes)}">'
+            f'<div class="{" ".join(classes)}" role="group" '
+            f'aria-label="{escape(", ".join(state_parts))}">'
             f'<div class="ls-bit-index">#{idx + 1}</div>'
             f'<div class="ls-bit-value">{int(result["received"][idx])}</div>'
             f'<div class="ls-bit-meta">c={int(result["codeword"][idx])} e={int(result["error_vector"][idx])}</div>'
@@ -1430,9 +858,45 @@ def _render_bit_grid(result: dict) -> None:
     st.caption("خانه قرمز = بیت تغییریافته در کانال | حاشیه سبز = بیتی که الگوریتم اصلاح کرده است.")
 
 
-def render_lab_error_detection(dark_mode: bool) -> None:
+def _render_hamming_stats(result: dict) -> None:
+    """Render a compact status strip for the current Hamming decoding result."""
+    status_key = result["correction_status"]
+    status_label = HAMMING_STATUS_LABELS.get(status_key, status_key)
+    if status_key in ("no_error", "corrected"):
+        badge_tone = "success"
+    elif status_key == "uncorrectable":
+        badge_tone = "warning"
+    else:
+        badge_tone = "danger"
+    badge = StatusBadge(status_label, badge_tone)
+    st.markdown(
+        '<div class="ls-mini-stats" dir="rtl">'
+        '<div class="ls-mini-stat">'
+        '<span class="ls-mini-stat-label">فاصله حداقل</span>'
+        f'<span class="ls-mini-stat-value">{result["minimum_distance"]}</span>'
+        "</div>"
+        '<div class="ls-mini-stat">'
+        '<span class="ls-mini-stat-label">وزن خطا</span>'
+        f'<span class="ls-mini-stat-value">{result["error_weight"]}</span>'
+        "</div>"
+        '<div class="ls-mini-stat">'
+        '<span class="ls-mini-stat-label">وضعیت تصحیح</span>'
+        f'<span class="ls-mini-stat-value ls-mini-stat-status">{badge}</span>'
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_lab_error_detection(dark_mode: bool = True) -> None:
     """Render Simulator 2 (Hamming(7,4)) with live bit selection and syndrome plot."""
-    render_lab_header(ICON_SIGNAL, "SIM 02 · ERROR CORRECTION", "تشخیص و تصحیح خطا — Hamming(7,4)")
+    render_lab_header(
+        ICON_SIGNAL,
+        "SIM 02 · ERROR CORRECTION",
+        "تشخیص و تصحیح خطا — Hamming(7,4)",
+        "کدگذاری بلوک 4 بیتی، شبیه‌سازی خطای کانال و مکان‌یابی خطای تک‌بیتی با سندروم در میدان GF(2).",
+        "کد خطی · GF(2)",
+        "info",
+    )
     render_guide(
         "پیام 4 بیتی با ماتریس مولد <code>G</code> به کلمه کد 7 بیتی تبدیل می‌شود. با انتخاب بیت‌های خطا در کانال، نحوه تشخیص و تصحیح خطای تک‌بیتی با سندروم را مشاهده کنید.",
         [
@@ -1446,22 +910,56 @@ def render_lab_error_detection(dark_mode: bool) -> None:
     ensure_state("ham_msg", "1011")
     ensure_state("ham_err", [2])
 
-    tab_lab, tab_theory = st.tabs(["محیط شبیه‌سازی", "مبانی و فرمول‌های ریاضی"])
+    tab_lab, tab_theory = st.tabs(
+        ["محیط شبیه‌سازی", "مبانی و فرمول‌های ریاضی"],
+        key="ham_tabs",
+        default="محیط شبیه‌سازی",
+    )
 
     with tab_lab:
-        st.markdown("#### سناریوهای آماده شبیه‌سازی کانال")
-        b1, b2, b3, b4 = st.columns(4)
-        b1.button("ارسال سالم", key="ham_preset_ok", width="stretch", on_click=apply_hamming_preset, args=("1011", []))
-        b2.button("خطای تک‌بیتی", key="ham_preset_1bit", width="stretch", on_click=apply_hamming_preset, args=("1011", [2]))
-        b3.button("خطای 2 بیتی", key="ham_preset_2bit", width="stretch", on_click=apply_hamming_preset, args=("1011", [2, 5]))
-        b4.button("خطای 3 بیتی پنهان", key="ham_preset_3bit", width="stretch", on_click=apply_hamming_preset, args=("1011", [1, 2, 3]))
+        st.markdown(
+            '<div class="ls-block-label">سناریوهای آماده شبیه‌سازی کانال</div>',
+            unsafe_allow_html=True,
+        )
+        b1, b2, b3, b4 = st.columns(4, gap="small")
+        with b1:
+            SecondaryButton(
+                "ارسال سالم",
+                key="ham_preset_ok",
+                on_click=apply_hamming_preset,
+                args=("1011", []),
+            )
+        with b2:
+            SecondaryButton(
+                "خطای تک‌بیتی",
+                key="ham_preset_1bit",
+                on_click=apply_hamming_preset,
+                args=("1011", [2]),
+            )
+        with b3:
+            SecondaryButton(
+                "خطای 2 بیتی",
+                key="ham_preset_2bit",
+                on_click=apply_hamming_preset,
+                args=("1011", [2, 5]),
+            )
+        with b4:
+            SecondaryButton(
+                "خطای 3 بیتی",
+                key="ham_preset_3bit",
+                on_click=apply_hamming_preset,
+                args=("1011", [1, 2, 3]),
+            )
 
-        st.divider()
+        SectionDivider()
         col_in, col_out = st.columns([1, 1.5], gap="large")
 
         with col_in:
-            with st.container(border=True):
-                st.subheader("تنظیمات پیام و نویز کانال")
+            with InputPanel(
+                "تنظیمات پیام و نویز کانال",
+                subtitle="پیام 4 بیتی و بیت‌های خراب‌شده در مسیر انتقال",
+                badge="ورودی کانال",
+            ):
                 msg_bits = st.text_input("پیام باینری 4 بیتی (m)", max_chars=4, key="ham_msg")
                 error_positions = st.pills(
                     "بیت‌های خراب‌شده در کانال انتقال:",
@@ -1473,12 +971,18 @@ def render_lab_error_detection(dark_mode: bool) -> None:
                 active_positions = list(error_positions or [])
 
         with col_out:
-            with st.container(border=True):
-                st.subheader("تحلیل زنده در $GF(2)$")
+            with ResultPanel(
+                "تحلیل زنده در GF(2)",
+                subtitle="کلمه کد، بردار دریافتی، سندروم و مقایسه با ستون‌های ماتریس H",
+                badge="تحلیل",
+                badge_tone="accent",
+            ):
                 try:
                     res = run_linear_block_code(msg_bits, error_positions=active_positions)
                     _render_bit_grid(res)
+                    _render_hamming_stats(res)
 
+                    status_key = res["correction_status"]
                     st.latex(rf"c = mG \bmod 2 = {vector_to_latex(res['codeword'], column=False)}")
                     st.latex(rf"r = (c + e) \bmod 2 = {vector_to_latex(res['received'], column=False)}")
                     st.latex(rf"s = H r^T \bmod 2 = {vector_to_latex(res['syndrome'])}")
@@ -1499,30 +1003,35 @@ def render_lab_error_detection(dark_mode: bool) -> None:
                     active_error_count = int(np.sum(res["error_vector"]))
                     recovered_text = "".join(map(str, res["recovered_message"]))
 
-                    if not res["error_detected"]:
-                        if active_error_count > 0:
-                            render_note(
-                                "warning",
-                                "خطا پنهان ماند (سندروم صفر)",
-                                f"بردار خطای انتخاب‌شده خود یک کلمه کد معتبر است؛ بنابراین سندروم صفر شده و "
-                                f"پیام بازیابی‌شده (<code>{recovered_text}</code>) با پیام اصلی (<code>{msg_bits}</code>) متفاوت است.",
-                            )
-                        else:
-                            render_note("success", "بدون خطا", "سندروم برابر صفر است و پیام به‌درستی دریافت شد.")
+                    if status_key == "no_error":
+                        render_note("success", "بدون خطا", "سندروم برابر صفر است و پیام به‌درستی دریافت شد.")
+                    elif status_key == "corrected" and located is not None:
+                        render_note(
+                            "success",
+                            f"خطای تک‌بیتی در بیت {located} شناسایی و اصلاح شد",
+                            f"سندروم برابر ستون {located} ماتریس H است. پیام بازیابی‌شده: <code>{recovered_text}</code>",
+                        )
+                    elif status_key == "undetected_error":
+                        render_note(
+                            "warning",
+                            "خطا پنهان ماند (سندروم صفر)",
+                            f"بردار خطای انتخاب‌شده خود یک کلمه کد معتبر است؛ بنابراین سندروم صفر شده و "
+                            f"پیام بازیابی‌شده (<code>{recovered_text}</code>) با پیام اصلی (<code>{msg_bits}</code>) متفاوت است.",
+                        )
+                    elif status_key == "uncorrectable":
+                        render_note(
+                            "warning",
+                            "خطا شناسایی شد اما قابل تصحیح نیست",
+                            f"سندروم با هیچ ستونی از ماتریس H تطابق ندارد. پیام بازیابی‌شده: <code>{recovered_text}</code>",
+                        )
                     else:
-                        if active_error_count == 1 and located is not None:
-                            render_note(
-                                "success",
-                                f"خطای تک‌بیتی در بیت {located} شناسایی و اصلاح شد",
-                                f"سندروم برابر ستون {located} ماتریس H است. پیام بازیابی‌شده: <code>{recovered_text}</code>",
-                            )
-                        else:
-                            render_note(
-                                "warning",
-                                "محدودیت کد در خطای چندبیتی",
-                                f"تعداد {active_error_count} بیت تغییر کرده است؛ کد Hamming(7,4) فقط خطای تک‌بیتی را به‌طور قطعی اصلاح می‌کند. "
-                                f"پیام بازیابی‌شده: <code>{recovered_text}</code>",
-                            )
+                        render_note(
+                            "warning",
+                            "محدودیت کد در خطای چندبیتی (تصحیح اشتباه)",
+                            f"تعداد {active_error_count} بیت تغییر کرده است؛ کد Hamming(7,4) فقط خطای تک‌بیتی را به‌طور قطعی اصلاح می‌کند "
+                            f"و الگوریتم ممکن است بیت نادرستی را تغییر دهد. "
+                            f"پیام بازیابی‌شده: <code>{recovered_text}</code>",
+                        )
 
                     render_note(
                         "info",
@@ -1534,15 +1043,25 @@ def render_lab_error_detection(dark_mode: bool) -> None:
                     render_note("danger", "ورودی نامعتبر", f"پیام باید دقیقاً 4 بیت (0 و 1) باشد. ({exc})")
 
     with tab_theory:
-        with st.container(border=True):
-            st.subheader("ماتریس‌های استاندارد Hamming(7,4) روی میدان $GF(2)$")
+        with FormulaPanel(
+            "ماتریس‌های استاندارد Hamming(7,4) روی میدان GF(2)",
+            subtitle="ماتریس مولد G، ماتریس بررسی توازن H و معادله سندروم",
+            badge="GF(2)",
+        ):
             c1, c2 = st.columns(2)
             with c1:
                 st.latex(matrix_to_latex(HAMMING_7_4_G, name="G"))
             with c2:
                 st.latex(matrix_to_latex(HAMMING_7_4_H, name="H"))
-            st.divider()
+            SectionDivider()
             st.latex(r"c = mG \bmod 2 \qquad , \qquad G \cdot H^T \equiv \mathbf{0} \pmod 2 \qquad , \qquad s = H r^T \bmod 2")
+            SectionDivider()
+            d_min = compute_minimum_distance(HAMMING_7_4_G)
+            st.markdown(
+                f"**فاصله حداقل کد:** `d_min = {d_min}`. چون همه ستون‌های ماتریس `H` ناصفر و pairwise متمایزند، "
+                "هر خطای تک‌بیتی یک سندروم یکتا تولید می‌کند و تصحیح قطعی ممکن است؛ در مقابل، برای خطای چندبیتی "
+                "کد تضمینی ندارد."
+            )
 
 
 # ---------------------------------------------------------
@@ -1570,9 +1089,37 @@ def _flagged_nodes_table(flagged_nodes: list[dict]) -> str:
     )
 
 
-def render_lab_network_analysis(dark_mode: bool) -> None:
+def _edge_changes_table(edge_changes: list[dict]) -> str:
+    """Build an RTL HTML table for added and removed edges."""
+    type_labels = {"added": "افزوده‌شده", "removed": "حذف‌شده"}
+    rows = [
+        (
+            "<tr>"
+            f'<td><span class="ls-change-tag ls-change-{item["type"]}">'
+            f'{type_labels.get(item["type"], item["type"])}</span></td>'
+            f'<td class="ltr">{item["source"]}</td>'
+            f'<td class="ltr">{item["target"]}</td>'
+            "</tr>"
+        )
+        for item in edge_changes
+    ]
+    return (
+        '<div class="ls-table-wrap"><table class="ls-table">'
+        "<thead><tr><th>نوع تغییر</th><th>دستگاه اول</th><th>دستگاه دوم</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
+    )
+
+
+def render_lab_network_analysis(dark_mode: bool = True) -> None:
     """Render Simulator 3 with preset scenarios, manual edge editing, and charts."""
-    render_lab_header(ICON_NETWORK, "SIM 03 · NETWORK ANALYSIS", "تحلیل ناهنجاری شبکه با ماتریس‌ها")
+    render_lab_header(
+        ICON_NETWORK,
+        "SIM 03 · NETWORK ANALYSIS",
+        "تحلیل ناهنجاری شبکه با ماتریس‌ها",
+        "مقایسه شبکه پایه و شبکه فعلی با ماتریس مجاورت، تفاضل، لاپلاسی و شاخص‌های ساختاری.",
+        "نظریه گراف",
+        "info",
+    )
     render_guide(
         "ساختار ارتباطات شبکه پایه (<code>A0</code>) با شبکه فعلی (<code>A1</code>) مقایسه می‌شود و تغییرات غیرمعمول با ماتریس تفاضل و لاپلاسی تحلیل می‌گردند.",
         [
@@ -1595,10 +1142,18 @@ def render_lab_network_analysis(dark_mode: bool) -> None:
         for j in range(i + 1, n):
             ensure_state(f"net_edge_{i}_{j}", bool(scenarios["anomalous_port_scan"][i, j]))
 
-    tab_lab, tab_theory = st.tabs(["محیط شبیه‌سازی", "مبانی و فرمول‌های ریاضی"])
+    tab_lab, tab_theory = st.tabs(
+        ["محیط شبیه‌سازی", "مبانی و فرمول‌های ریاضی"],
+        key="net_tabs",
+        default="محیط شبیه‌سازی",
+    )
 
     with tab_lab:
-        with st.container(border=True):
+        with InputPanel(
+            "پیکربندی شبکه فعلی (A1)",
+            subtitle="روش تعیین ساختار شبکه فعلی و آستانه حساسیت تغییر درجه",
+            badge="تنظیمات شبکه",
+        ):
             col_ctrl1, col_ctrl2 = st.columns([1.35, 1])
             with col_ctrl1:
                 net_mode = st.radio(
@@ -1616,16 +1171,48 @@ def render_lab_network_analysis(dark_mode: bool) -> None:
                         key="net_scenario",
                         on_change=on_network_scenario_change,
                     )
-                else:
-                    btn1, btn2 = st.columns(2)
-                    btn1.button("بارگذاری خط پایه", key="net_load_baseline", width="stretch", on_click=load_network_scenario, args=("normal",))
-                    btn2.button("بارگذاری پویش پورت", key="net_load_port_scan", width="stretch", on_click=load_network_scenario, args=("port_scan",))
             with col_ctrl2:
-                threshold = st.slider("آستانه هشدار تغییر درجه (|Δd|):", min_value=1, max_value=4, key="net_threshold")
+                threshold = st.slider(
+                    "آستانه هشدار تغییر درجه (|Δd|):",
+                    min_value=1,
+                    max_value=4,
+                    key="net_threshold",
+                )
+
+            if net_mode == NET_MODE_MANUAL:
+                st.markdown(
+                    '<div class="ls-block-label">بارگذاری سریع ساختار از سناریوهای آماده</div>',
+                    unsafe_allow_html=True,
+                )
+                btn1, btn2, btn3 = st.columns(3, gap="small")
+                with btn1:
+                    SecondaryButton(
+                        "خط پایه",
+                        key="net_load_baseline",
+                        on_click=load_network_scenario,
+                        args=("normal",),
+                    )
+                with btn2:
+                    SecondaryButton(
+                        "پویش پورت",
+                        key="net_load_port_scan",
+                        on_click=load_network_scenario,
+                        args=("port_scan",),
+                    )
+                with btn3:
+                    SecondaryButton(
+                        "نشت داده DB",
+                        key="net_load_db_exfil",
+                        on_click=load_network_scenario,
+                        args=("db_exfil",),
+                    )
 
         if net_mode == NET_MODE_MANUAL:
-            with st.container(border=True):
-                st.markdown("#### ویرایش دستی یال‌های شبکه فعلی (A1)")
+            with InputPanel(
+                "ویرایش دستی یال‌های شبکه فعلی (A1)",
+                subtitle="فعال یا غیرفعال کردن اتصال میان هر جفت دستگاه",
+                badge="۱۰ یال ممکن",
+            ):
                 pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
                 edge_cols = st.columns(2)
                 for idx, (i, j) in enumerate(pairs):
@@ -1633,7 +1220,9 @@ def render_lab_network_analysis(dark_mode: bool) -> None:
                         st.checkbox(f"اتصال `{nodes[i]}` ↔ `{nodes[j]}`", key=f"net_edge_{i}_{j}")
 
         if net_mode == NET_MODE_PRESET:
-            A_curr = scenarios["anomalous_port_scan"].copy() if st.session_state["net_scenario"] == "port_scan" else A_base.copy()
+            scenario_key = st.session_state.get("net_scenario", "normal")
+            matrix_key = NET_SCENARIO_MATRIX_KEYS.get(scenario_key, "baseline")
+            A_curr = scenarios[matrix_key].copy()
         else:
             A_curr = np.zeros((n, n), dtype=np.int64)
             for i in range(n):
@@ -1647,12 +1236,21 @@ def render_lab_network_analysis(dark_mode: bool) -> None:
         changed_edges = int(np.sum(np.abs(delta_A)) // 2)
 
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("نرم فروبنیوس ||ΔA||_F", f"{res['frobenius_norm_delta_A']:.4f}")
-        m2.metric("یال‌های تغییرکرده", changed_edges)
-        m3.metric("گره‌های علامت‌گذاری‌شده", len(res["flagged_nodes"]))
+        m1.metric("نرم فروبنیوس", f"{res['frobenius_norm_delta_A']:.4f}")
+        m2.metric("یال‌های تغییرکرده", res["changed_edges"])
+        m3.metric("گره‌های هشدار", len(res["flagged_nodes"]))
         m4.metric("وضعیت تحلیل", "ناهنجاری" if res["has_anomaly"] else "عادی")
 
-        g1, g2 = st.columns(2)
+        m5, m6, m7, m8 = st.columns(4)
+        m5.metric("شباهت Jaccard", f"{res['jaccard_similarity']:.4f}")
+        m6.metric("چگالی گراف", f"{res['density_current']:.4f}")
+        m7.metric("تغییر طیفی", f"{res['laplacian_spectral_shift']:.4f}")
+        m8.metric(
+            "مؤلفه‌های همبند",
+            f"{res['connected_components_current']} / {res['connected_components_baseline']}",
+        )
+
+        g1, g2 = st.columns(2, gap="medium")
         with g1:
             with st.container(border=True):
                 st.plotly_chart(
@@ -1679,9 +1277,22 @@ def render_lab_network_analysis(dark_mode: bool) -> None:
             )
 
         if res["flagged_nodes"]:
-            with st.container(border=True):
-                st.subheader("گزارش گره‌های دارای الگوی ارتباطی غیرمعمول")
+            with ResultPanel(
+                "گزارش گره‌های دارای الگوی ارتباطی غیرمعمول",
+                subtitle="گره‌هایی که تغییر درجه آن‌ها از آستانه تعیین‌شده بیشتر است",
+                badge=str(len(res["flagged_nodes"])),
+                badge_tone="warning",
+            ):
                 st.markdown(_flagged_nodes_table(res["flagged_nodes"]), unsafe_allow_html=True)
+
+        if res["edge_changes"]:
+            with ResultPanel(
+                "یال‌های تغییرکرده نسبت به شبکه پایه",
+                subtitle="تفاضل ساختار فعلی با ساختار خط پایه",
+                badge=str(len(res["edge_changes"])),
+                badge_tone="info",
+            ):
+                st.markdown(_edge_changes_table(res["edge_changes"]), unsafe_allow_html=True)
 
         with st.expander("مشاهده ماتریس‌های عددی (A0، A1، ΔA و لاپلاسی L1)"):
             mc1, mc2 = st.columns(2)
@@ -1699,11 +1310,20 @@ def render_lab_network_analysis(dark_mode: bool) -> None:
         )
 
     with tab_theory:
-        with st.container(border=True):
-            st.subheader("مبانی ریاضی تحلیل گراف شبکه")
+        with FormulaPanel(
+            "مبانی ریاضی تحلیل گراف شبکه",
+            subtitle="درجه گره، ماتریس لاپلاسی، تفاضل شبکه و شاخص‌های ساختاری",
+            badge="گراف",
+        ):
             st.latex(r"d_i = \sum_{j=1}^{n} A_{ij} \qquad , \qquad L = D - A")
-            st.divider()
+            SectionDivider()
             st.latex(r"\Delta A = A^{(1)} - A^{(0)} \qquad , \qquad \|\Delta A\|_F = \sqrt{\sum_{i,j} (A^{(1)}_{ij} - A^{(0)}_{ij})^2}")
+            SectionDivider()
+            st.markdown(
+                "**شاخص‌های ساختاری تکمیلی:** شباهت Jaccard مجموعه یال‌ها، چگالی گراف، تعداد مؤلفه‌های همبند "
+                "و تغییر طیفی لاپلاسین (بیشترین اختلاف قدرمطلق مقادیر ویژه) برای سنجش میزان دورشدن شبکه فعلی از خط پایه."
+            )
+            st.latex(r"J(E_0, E_1) = \frac{|E_0 \cap E_1|}{|E_0 \cup E_1|} \qquad , \qquad \rho = \frac{2|E|}{n(n-1)}")
 
 
 # ---------------------------------------------------------
@@ -1711,38 +1331,11 @@ def render_lab_network_analysis(dark_mode: bool) -> None:
 # ---------------------------------------------------------
 def main() -> None:
     """Configure the sidebar and render the selected page."""
-    dark_mode = is_dark_theme()
-    inject_global_css(dark_mode)
+    inject_global_css()
     ensure_state("current_page", PAGES[0])
 
-    st.sidebar.markdown(
-        '<div class="ls-brand">'
-        '<div class="ls-brand-mark">λ</div>'
-        '<div class="ls-brand-text">'
-        '<div class="ls-brand-name">LinearSec</div>'
-        '<div class="ls-brand-sub">جبر خطی × امنیت اطلاعات</div>'
-        "</div></div>"
-        '<div class="ls-side-rule"></div>',
-        unsafe_allow_html=True,
-    )
-
-    selected = st.sidebar.radio(
-        "مسیر حرکت:",
-        PAGES,
-        key="current_page",
-        label_visibility="collapsed",
-    )
-
-    theme_label = "تم تیره فعال" if dark_mode else "تم روشن فعال"
-    st.sidebar.markdown(
-        '<div class="ls-side-rule"></div>'
-        '<div class="ls-side-tip">'
-        '<div class="ls-side-tip-label">راهنمای سریع</div>'
-        "<p>در هر شبیه‌ساز از مثال‌های آماده استفاده کنید و فرمول‌ها را در تب «مبانی و فرمول‌های ریاضی» ببینید.</p>"
-        "</div>"
-        f'<div class="ls-theme-chip"><span class="ls-theme-dot"></span>{theme_label}</div>',
-        unsafe_allow_html=True,
-    )
+    selected = SidebarNavigation(PAGES, key="current_page")
+    dark_mode = True
 
     if selected == PAGES[0]:
         render_home()

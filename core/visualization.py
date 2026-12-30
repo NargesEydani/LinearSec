@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import plotly.graph_objects as go
 
-_FONT_FAMILY = "Vazirmatn, Segoe UI, Tahoma, sans-serif"
+_FONT_FAMILY = "Vazirmatn, Inter, Segoe UI, Tahoma, sans-serif"
 
 
 def _palette(dark_mode: bool) -> dict[str, str]:
@@ -19,26 +19,27 @@ def _palette(dark_mode: bool) -> dict[str, str]:
     """
     if dark_mode:
         return {
-            "text": "#E5E7EB",
-            "muted": "#94A3B8",
-            "grid": "rgba(148, 163, 184, 0.18)",
-            "axis": "rgba(148, 163, 184, 0.35)",
-            "hover_bg": "#0F172A",
-            "primary": "#60A5FA",
-            "primary_strong": "#3B82F6",
-            "danger": "#F87171",
-            "danger_strong": "#EF4444",
-            "warning": "#FBBF24",
-            "baseline_edge": "#64748B",
-            "seq_low": "#0F172A",
-            "seq_high": "#2563EB",
-            "red_low": "#0F172A",
-            "red_high": "#B91C1C",
-            "zero_cell": "#1E293B",
-            "one_cell": "#1D4ED8",
-            "heat_text": "#F8FAFC",
-            "node_outline": "#0F172A",
-            "legend_bg": "rgba(15, 23, 42, 0.65)",
+            "text": "#E8F0FC",
+            "muted": "#91A3BB",
+            "grid": "rgba(135, 165, 205, 0.14)",
+            "axis": "rgba(135, 165, 205, 0.30)",
+            "hover_bg": "#111B2B",
+            "primary": "#1687E8",
+            "primary_strong": "#1687E8",
+            "cyan": "#20D6D2",
+            "danger": "#FF5C72",
+            "danger_strong": "#FF5C72",
+            "warning": "#F5B942",
+            "baseline_edge": "#52698A",
+            "seq_low": "#0D1727",
+            "seq_high": "#1687E8",
+            "red_low": "#0D1727",
+            "red_high": "#C74358",
+            "zero_cell": "#0D1727",
+            "one_cell": "#0F6FC4",
+            "heat_text": "#E8F0FC",
+            "node_outline": "#080D19",
+            "legend_bg": "rgba(11, 18, 32, 0.75)",
         }
     return {
         "text": "#0F172A",
@@ -46,8 +47,9 @@ def _palette(dark_mode: bool) -> dict[str, str]:
         "grid": "rgba(100, 116, 139, 0.18)",
         "axis": "rgba(100, 116, 139, 0.35)",
         "hover_bg": "#FFFFFF",
-        "primary": "#2563EB",
-        "primary_strong": "#1D4ED8",
+        "primary": "#1687E8",
+        "primary_strong": "#0F6FC4",
+        "cyan": "#0891B2",
         "danger": "#DC2626",
         "danger_strong": "#EF4444",
         "warning": "#D97706",
@@ -82,7 +84,7 @@ def _matrix_colorscale(colorscale: str, dark_mode: bool) -> str | list:
         return [[0.0, pal["red_low"]], [1.0, pal["red_high"]]]
     if colorscale == "RdBu":
         if dark_mode:
-            return [[0.0, "#B91C1C"], [0.5, "#0F172A"], [1.0, "#2563EB"]]
+            return [[0.0, "#C74358"], [0.5, "#111B2B"], [1.0, "#0F6FC4"]]
         return [[0.0, "#FCA5A5"], [0.5, "#F8FAFC"], [1.0, "#93C5FD"]]
     return colorscale
 
@@ -108,8 +110,8 @@ def _apply_base_layout(
         font=dict(family=_FONT_FAMILY, color=pal["text"], size=13),
         title=dict(
             text=title,
-            x=0.01,
-            xanchor="left",
+            x=0.5,
+            xanchor="center",
             font=dict(size=15, color=pal["text"]),
         ),
         paper_bgcolor="rgba(0, 0, 0, 0)",
@@ -474,14 +476,27 @@ def plot_network_graph(
         for name, deg in zip(node_names, degrees)
     ]
 
+    # Place each label radially outward so labels stay readable when two
+    # plots share a row on medium-sized screens. Long device names are
+    # shortened in the plot only; hover text still shows the full name.
+    text_positions: list[str] = []
+    display_names: list[str] = []
+    for name, x_val, y_val in zip(node_names, x_coords, y_coords):
+        display_names.append(name.replace("Workstation-", "WS-"))
+        if abs(x_val) >= abs(y_val) * 0.55:
+            text_positions.append("middle right" if x_val > 0 else "middle left")
+        else:
+            text_positions.append("top center" if y_val > 0 else "bottom center")
+
     traces.append(
         go.Scatter(
             x=x_coords,
             y=y_coords,
             mode="markers+text",
-            text=node_names,
-            textposition="top center",
-            textfont=dict(color=pal["text"], size=12, family=_FONT_FAMILY),
+            text=display_names,
+            textposition=text_positions,
+            cliponaxis=False,
+            textfont=dict(color=pal["text"], size=11, family=_FONT_FAMILY),
             hovertext=hover_texts,
             hoverinfo="text",
             marker=dict(
@@ -498,7 +513,7 @@ def plot_network_graph(
         fig,
         title=title,
         dark_mode=dark_mode,
-        height=400,
+        height=410,
         margin=dict(l=20, r=20, t=62, b=58),
     )
     fig.update_layout(
@@ -516,14 +531,14 @@ def plot_network_graph(
             showgrid=False,
             zeroline=False,
             showticklabels=False,
-            range=[-1.75, 1.75],
+            range=[-2.05, 2.05],
             fixedrange=True,
         ),
         yaxis=dict(
             showgrid=False,
             zeroline=False,
             showticklabels=False,
-            range=[-1.55, 1.75],
+            range=[-1.7, 1.85],
             scaleanchor="x",
             scaleratio=1,
             fixedrange=True,
@@ -555,7 +570,7 @@ def plot_degree_comparison(
     flagged = flagged_nodes or set()
     pal = _palette(dark_mode)
     current_colors = [
-        pal["danger_strong"] if name in flagged else "#F59E0B"
+        pal["danger_strong"] if name in flagged else pal["cyan"]
         for name in node_names
     ]
 

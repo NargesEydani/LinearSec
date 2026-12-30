@@ -117,16 +117,62 @@ def validate_adjacency_matrix(A: np.ndarray) -> np.ndarray:
         matrix with a zero diagonal.
 
     Raises:
-        ValueError: If ``A`` is not square with size at least 2x2, contains values
-            other than 0 or 1, has non-zero diagonal entries, or is not symmetric.
+        ValueError: If ``A`` is not square with size at least 2x2, contains non-binary
+            or non-finite values, has non-zero diagonal entries, or is not symmetric.
     """
-    arr = np.asarray(A, dtype=np.int64)
-    if arr.ndim != 2 or arr.shape[0] != arr.shape[1] or arr.shape[0] < 2:
+    raw = np.asarray(A)
+    if not (
+        np.issubdtype(raw.dtype, np.integer)
+        or np.issubdtype(raw.dtype, np.bool_)
+        or np.issubdtype(raw.dtype, np.floating)
+    ):
+        raise ValueError("Adjacency matrix entries must be numeric binary values (0 or 1).")
+    if raw.ndim != 2 or raw.shape[0] != raw.shape[1] or raw.shape[0] < 2:
         raise ValueError("Adjacency matrix must be a square matrix of size at least 2x2.")
-    if not np.all((arr == 0) | (arr == 1)):
-        raise ValueError("Adjacency matrix entries must be binary (0 or 1).")
+    if np.issubdtype(raw.dtype, np.floating):
+        if not np.all(np.isfinite(raw)):
+            raise ValueError("Adjacency matrix entries must be finite binary values (0 or 1).")
+        if not np.all((raw == 0) | (raw == 1)):
+            raise ValueError("Adjacency matrix entries must be binary (0 or 1).")
+    else:
+        if not np.all((raw == 0) | (raw == 1)):
+            raise ValueError("Adjacency matrix entries must be binary (0 or 1).")
+    arr = raw.astype(np.int64)
     if np.any(np.diag(arr) != 0):
         raise ValueError("Simple graph adjacency matrix cannot contain self-loops (non-zero diagonal).")
     if not np.array_equal(arr, arr.T):
         raise ValueError("Adjacency matrix for an undirected graph must be symmetric (A = A^T).")
     return arr
+
+
+def validate_node_names(node_names: list[str] | None, count: int) -> list[str]:
+    """Validate optional node labels for a network of ``count`` nodes.
+
+    Args:
+        node_names: Optional list of node labels. When ``None``, default labels
+            ``Node-1``, ``Node-2``, ... are generated.
+        count: Expected number of nodes.
+
+    Returns:
+        A list of ``count`` non-empty, distinct string labels.
+
+    Raises:
+        ValueError: If ``node_names`` is provided with the wrong length, contains
+            empty labels, or contains duplicate labels. Also raised if ``count < 2``.
+    """
+    if count < 2:
+        raise ValueError("A network must contain at least 2 nodes.")
+    if node_names is None:
+        return [f"Node-{i + 1}" for i in range(count)]
+    if not isinstance(node_names, (list, tuple)):
+        raise ValueError("node_names must be a list or tuple of strings.")
+    labels = [str(name).strip() for name in node_names]
+    if len(labels) != count:
+        raise ValueError(
+            f"Node label count mismatch: expected {count} labels, got {len(labels)}."
+        )
+    if any(not label for label in labels):
+        raise ValueError("Node labels must be non-empty strings.")
+    if len(set(labels)) != len(labels):
+        raise ValueError("Node labels must be unique.")
+    return labels
